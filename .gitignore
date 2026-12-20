@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+config/channels.env
+site/*
+!site/.gitkeep
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+._*
+state/
+*.jsonl
+*.ndjson
+discord/.agent-serve/
+discord/intake/
+*.before-*

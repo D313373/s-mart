@@ -1,0 +1,7 @@
+RewriteEngine On
+RewriteRule ^v1(?:/(.*))?$ v1.php [L,QSA]
+RewriteRule ^ebay/marketplace-deletion/?$ ebay/marketplace-deletion/index.php [L,QSA]
+RewriteRule ^ebay/agent/marketplace-deletion/?$ ebay/agent/marketplace-deletion/index.php [L,QSA]
+RewriteRule ^privacy/?$ privacy_policy.html [L]
+RewriteRule ^oauth/ebay/callback/?$ oauth_ebay_callback.php [L,QSA]
+RewriteRule ^oauth/ebay/declined/?$ oauth_ebay_declined.php [L,QSA]

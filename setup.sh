@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Guided S-Mart setup. Safe to re-run: existing .env values are kept as defaults.
+set -euo pipefail
+cd "$(dirname "$0")"
+bold() { printf '\033[1m%s\033[0m\n' "$*"; }
+need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1 ($2)"; exit 1; }; }
+need docker "https://docs.docker.com/get-docker/"; need python3 "python 3.9+"; need openssl "openssl"
+docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required."; exit 1; }
+
+[ -f .env ] || cp .env.example .env
+chmod 600 .env
+get() { grep -E "^$1=" .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//' || true; }
+set_kv() { local k="$1" v="$2"; if grep -qE "^$k=" .env; then python3 - "$k" "$v" <<'PY'
+import sys,re
+k,v=sys.argv[1],sys.argv[2]; p=open('.env').read().splitlines()
+open('.env','w').write("\n".join((f"{k}={v}" if l.startswith(k+"=") else l) for l in p)+"\n")
+PY
+else echo "$k=$v" >> .env; fi; }
+ask() { # ask VAR "prompt" [secret]
+  local cur; cur="$(get "$1")"; local shown="$cur"; [ "${3:-}" = secret ] && [ -n "$cur" ] && shown="(keep current)"
+  local ans; if [ "${3:-}" = secret ]; then read -r -s -p "$2 [${shown}]: " ans; echo; else read -r -p "$2 [${shown}]: " ans; fi
+  [ -n "$ans" ] && set_kv "$1" "$ans" || true
+}
+gen() { [ -n "$(get "$1")" ] || set_kv "$1" "$(openssl rand -hex "${2:-24}")"; }
+
+bold "1/5  Your site"
+echo "S-Mart serves your privacy policy, terms and OAuth pages over HTTPS (needed by Discord and eBay)."
+echo "You need a domain whose DNS points at this machine, with ports 80 and 443 open. Caddy gets the certificate automatically."
+ask SMART_DOMAIN "Domain (e.g. smart.example.com)"
+ask BUSINESS_NAME "Business name"
+ask CONTACT_EMAIL "Contact email"
+
+bold "2/5  Generating internal secrets"
+gen DB_PASSWORD 18; gen SMART_API_TOKEN 24; gen DISCORD_CHANNEL_BEARER 24; gen EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN 24
+set_kv EBAY_MARKETPLACE_DELETION_ENDPOINT "https://$(get SMART_DOMAIN)/ebay/marketplace-deletion"
+echo "done"
+
+bold "3/5  Public pages"
+python3 scripts/gen_pages.py
+echo
+echo "Use these URLs in the Discord Developer Portal (General Information -> Terms of Service / Privacy Policy)."
+
+bold "4/5  Discord"
+cat <<'TXT'
+1. https://discord.com/developers/applications -> New Application. Copy the Application ID and Public Key.
+2. Bot tab -> Reset Token -> copy it. Turn on "Message Content Intent".
+3. OAuth2 -> URL Generator: scopes bot + applications.commands; permissions Manage Channels, Manage Threads,
+   Send Messages, Read Message History, Embed Links, Attach Files, Add Reactions. Open the URL to add the bot to YOUR server.
+4. In Discord: User Settings -> Advanced -> Developer Mode, then right-click your server -> Copy Server ID.
+5. After the stack is up, set "Interactions Endpoint URL" to https://<your domain>/interactions
+TXT
+ask DISCORD_APPLICATION_ID "Application ID"; ask DISCORD_PUBLIC_KEY "Public Key"; ask DISCORD_BOT_TOKEN "Bot token" secret; ask DISCORD_GUILD_ID "Server (guild) ID"
+ask DEVIN_API_KEY "AI agent key (DEVIN_API_KEY)" secret
+mkdir -p config
+if [ -n "$(get DISCORD_BOT_TOKEN)" ] && [ -n "$(get DISCORD_GUILD_ID)" ]; then
+  python3 scripts/discord_bootstrap.py
+else
+  echo "Skipping channel creation (no bot token yet). Re-run ./setup.sh later."; : > config/channels.env
+fi
+[ -f config/channels.env ] || : > config/channels.env
+
+bold "5/5  eBay (optional now, needed for live listings and orders)"
+cat <<TXT
+https://developer.ebay.com -> Application Keys. Start with the Sandbox keyset.
+Under User Tokens create a RuName with:
+  Auth accepted URL : https://$(get SMART_DOMAIN)/oauth/ebay/callback/
+  Auth declined URL : https://$(get SMART_DOMAIN)/oauth/ebay/declined/
+  Privacy policy URL: https://$(get SMART_DOMAIN)/privacy_policy.html
+Under Alerts & Notifications -> Marketplace Account Deletion (production keyset) enter:
+  Endpoint          : https://$(get SMART_DOMAIN)/ebay/marketplace-deletion
+  Verification token: (stored in .env as EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN)
+TXT
+ask EBAY_ENV "eBay environment (sandbox/production)"; ask EBAY_CLIENT_ID "eBay Client ID (App ID)"; ask EBAY_CLIENT_SECRET "eBay Client Secret" secret; ask EBAY_RUNAME "eBay RuName"
+
+bold "Next"
+cat <<'TXT'
+  docker compose up -d --build        # start the stack
+  ./doctor.sh                         # check every credential and URL
+  python3 scripts/ebay_oauth.py       # one-time eBay sign-in (needs the stack up for the callback page)
+  docker compose --profile sync up -d # start eBay sync once the refresh token is saved
+TXT

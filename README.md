@@ -1,0 +1,97 @@
+# S-Mart
+
+Run an online store's inventory from Discord. Photograph an item, post it in a channel, and an AI agent drafts the
+listing; a human approves; S-Mart publishes it to eBay, keeps stock and prices in sync with your web store, and
+files orders and buyer questions where your team already talks.
+
+The inventory database is the source of truth. Discord is the interface. Marketplaces and web stores are adapters.
+
+> **Status: alpha, extracted from a production deployment.** It runs a real store today, but this packaged,
+> self-hostable form has not yet been run end to end by anyone but its author. See [Status](#status-and-known-gaps).
+
+## How it works
+
+```
+ Discord (intake -> listings -> inventory -> approvals -> orders)
+        |                      
+   gateway + agent  ---->  inventory API (PHP)  ---->  MariaDB
+        |                        ^
+   intake worker                 |
+ (photos -> draft listings)      |
+                          sync worker (Python, every 10 min)
+                          |-- eBay: import listings, orders, quantities, best offers
+                          `-- web store: products, prices, stock, photos, categories (Hostinger today)
+```
+
+| Folder | What it is |
+| --- | --- |
+| `api/` | Inventory API (PHP + MariaDB schema), media uploads, eBay account-deletion endpoint, web-store publisher |
+| `discord/` | Discord gateway, AI agent tools, and the photo-intake worker |
+| `sync/` | Scheduled eBay and web-store reconciliation (Python) |
+| `scripts/` | Setup helpers: Discord channel bootstrap, page generator, eBay OAuth |
+| `docker/`, `docker-compose.yml`, `Caddyfile` | One-command stack with automatic HTTPS |
+
+## Quick start
+
+You need: Docker with Compose v2, a domain you control (DNS pointing at your machine, ports 80/443 open),
+a Discord account, and optionally an eBay developer account.
+
+```bash
+git clone <this repo> s-mart && cd s-mart
+./setup.sh              # guided: generates secrets, public pages, creates your Discord channels
+docker compose up -d --build
+./doctor.sh             # checks every credential and URL, tells you what is wrong
+```
+
+`setup.sh` walks you through the Discord developer portal, generates the privacy policy, terms of service and eBay OAuth
+pages (served by Caddy at your domain, which Discord and eBay require), and creates a channel set in your server,
+writing the IDs to `config/channels.env` so you never copy a channel ID by hand.
+
+### Minimum `.env`
+
+| Needed for | Variables |
+| --- | --- |
+| Site + HTTPS | `SMART_DOMAIN`, `BUSINESS_NAME`, `CONTACT_EMAIL` |
+| Discord | `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_GUILD_ID` |
+| AI agent | `DEVIN_API_KEY` |
+| eBay (optional at first) | `EBAY_ENV`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME`, then `python3 scripts/ebay_oauth.py` |
+
+Database password and internal tokens are generated for you. Start with `EBAY_ENV=sandbox`.
+
+### No public domain?
+
+Discord and eBay need HTTPS URLs they can reach. On a laptop use a tunnel (Cloudflare Tunnel or ngrok) pointing at
+port 80/443 and set `SMART_DOMAIN` to the tunnel hostname. Free tunnel URLs change on restart and eBay needs stable ones, so
+use a named tunnel on a domain you own for anything beyond a first look.
+
+## eBay compliance you must handle
+
+- **Marketplace Account Deletion:** eBay requires production apps to expose this endpoint (or formally opt out).
+  S-Mart serves it at `/ebay/marketplace-deletion` and, on every notification, removes the matching buyer identifier
+  from stored sales. Check the privacy policy template against what you actually store.
+- **Privacy policy / terms:** the generated pages are templates, not legal advice.
+
+## Modularity
+
+Everything talks to the inventory API, so pieces can live on different machines: run only the API + database on a
+shared host, the Discord and sync workers on a VPS, or all of it in one compose file. Marketplace and web-store logic
+lives in `sync/ebay/` (eBay) and `sync/ebay/hostinger_sync.py` + `api/integrations/hostinger/` (Hostinger store).
+Adding Shopify or WooCommerce means writing a sibling of the Hostinger publisher; that adapter does not exist yet.
+
+## Status and known gaps
+
+Honest list, so you do not discover these the hard way:
+
+- The compose stack and setup scripts were written during extraction and were **not run end to end** (no Docker
+  daemon was available when they were written). Expect to fix small things; `./doctor.sh` is there to find them.
+- Only eBay and the Hostinger web store have adapters. Shopify/WooCommerce are planned, not built.
+- Some unit tests from the original tree were quarantined in `sync/tests/_quarantine/` (they fail against the extracted
+  code and need porting). The remaining tests pass (`cd sync && python3 -m unittest discover -s tests`).
+- `discord/docs/`, `discord/mail-intake/*.md` and `sync/EBAY_*.txt` are legacy notes from the original deployment
+  and reference its layout.
+- The Hostinger-mail intake path (email in, drafts out) is carried over but is not wired into compose.
+- No hosted setup-page service is planned; the generated pages replace it.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

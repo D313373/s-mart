@@ -1,0 +1,10 @@
+[19-Dec-2026 16:30:10 UTC] PHP Fatal error:  Uncaught RuntimeException: hostinger_create_review_required in /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/catalog.php:358
+Stack trace:
+#0 /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/tests/catalog-apply-test.php(106): hsOutbound()
+#1 {main}
+  thrown in /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/catalog.php on line 358
+[19-Dec-2026 16:30:18 UTC] PHP Fatal error:  Uncaught RuntimeException: hostinger_create_review_required in /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/catalog.php:358
+Stack trace:
+#0 /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/tests/catalog-apply-test.php(106): hsOutbound()
+#1 {main}
+  thrown in /home/dbuser/domains/api.example.com/public_html/integrations/hostinger/catalog.php on line 358

@@ -1,0 +1,84 @@
+# S-Mart: one-command stack. Run ./setup.sh first (creates .env and generated pages).
+x-env: &env
+  env_file: [.env, config/channels.env]
+  restart: unless-stopped
+
+services:
+  db:
+    image: mariadb:11
+    <<: *env
+    environment:
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./api/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: docker/api.Dockerfile }
+    <<: *env
+    environment:
+      DB_HOST: db
+    depends_on: { db: { condition: service_healthy } }
+    volumes:
+      - uploads:/var/www/html/uploads
+      - deletion-queue:/var/www/html/ebay/marketplace-deletion/queue
+
+  gateway:
+    build: { context: ., dockerfile: docker/discord.Dockerfile }
+    <<: *env
+    environment:
+      SMART_API_BASE: "http://api/v1"
+      AGENT_BASE_URL: "http://agent:3000"
+    command: ["npx", "tsx", "gateway/discord-gateway.ts"]
+    depends_on: [api]
+    volumes: [state:/opt/smart-discord-ops/state]
+
+  agent:
+    build: { context: ., dockerfile: docker/discord.Dockerfile }
+    <<: *env
+    environment:
+      SMART_API_BASE: "http://api/v1"
+    command: ["npx", "tsx", "gateway/devin-agent.ts"]
+    depends_on: [api]
+    volumes: [state:/opt/smart-discord-ops/state]
+
+  intake:
+    build: { context: ., dockerfile: docker/discord.Dockerfile }
+    <<: *env
+    environment:
+      SMART_API_BASE: "http://api/v1"
+      DISCORD_GATEWAY_NOTIFY_URL: "http://gateway:8787/v1/notify"
+    working_dir: /opt/smart-discord-ops/mail-intake
+    command: ["python3", "discord_intake_server.py"]
+    depends_on: [api, gateway]
+    volumes: [state:/opt/smart-discord-ops/state]
+
+  sync:
+    build: { context: ., dockerfile: docker/sync.Dockerfile }
+    <<: *env
+    environment:
+      SMART_API_BASE: "http://api/v1"
+      DISCORD_GATEWAY_NOTIFY_URL: "http://gateway:8787/v1/notify"
+    depends_on: [api]
+    volumes: [state:/opt/smart-discord-ops/state]
+    profiles: ["sync"]   # enable once eBay credentials are in .env:  docker compose --profile sync up -d
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    env_file: [.env]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./site:/srv/site:ro
+      - caddy-data:/data
+    depends_on: [api, gateway]
+
+volumes: { db-data: {}, uploads: {}, deletion-queue: {}, state: {}, caddy-data: {} }
