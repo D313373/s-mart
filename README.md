@@ -6,6 +6,26 @@ files orders and buyer questions where your team already talks.
 
 The inventory database is the source of truth. Discord is the interface. Marketplaces and web stores are adapters.
 
+## What you can do from Discord
+
+Everything below runs in your Discord server; the inventory database stays the source of truth.
+
+- **Intake from photos:** post photos and notes in `#intake`. The bot opens a thread per item, an AI agent reads the photos, and you
+  fix anything in the thread with `field:value` lines or buttons. Duplicate photos are caught.
+- **Review and publish:** ready drafts land in `#listings`; a staff click approves and publishes, nothing goes live automatically.
+- **Edit inventory and listings directly:** `/stock` shows live inventory; `/listing`, `/edit` or `/modify` opens a thread for one
+  item where you check it out, change fields (title, price, quantity, status, description, condition, category, item specifics)
+  and save. Changes write the **database first, then the live eBay listing**. One staff member edits a listing at a time.
+- **Agent-proposed changes need a human:** edits the AI suggests, and anything touching money or public content, appear in
+  `#approvals` for a staff decision.
+- **eBay messaging:** buyer questions and best offers are pulled in, answered or drafted by the agent, and routed to staff for
+  approval before anything is sent; `/escalate` hands a buyer problem to a human.
+- **Order tracking:** new eBay sales and unmatched order lines post to `#orders-cs`, stock quantities and statuses update from
+  the sales, and items awaiting shipment are flagged on the stock board until eBay shows them fulfilled.
+- **Health at a glance:** `/status` summarizes services, inventory, approvals and alerts; failures post to `#agent-alerts`.
+
+Stock and prices also sync to a web store (Hostinger today), including photos and collections.
+
 > **Status: alpha, extracted from a production deployment.** It runs a real store today, but this packaged,
 > self-hostable form has not yet been run end to end by anyone but its author. See [Status](#status-and-known-gaps).
 
