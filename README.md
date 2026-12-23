@@ -54,7 +54,7 @@ writing the IDs to `config/channels.env` so you never copy a channel ID by hand.
 | Site + HTTPS | `SMART_DOMAIN`, `BUSINESS_NAME`, `CONTACT_EMAIL` |
 | Discord | `DISCORD_BOT_TOKEN`, `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_GUILD_ID` |
 | AI agent | `DEVIN_API_KEY` |
-| eBay (optional at first) | `EBAY_ENV`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME`, then `python3 scripts/ebay_oauth.py` |
+| eBay (optional at first) | `EBAY_ENV`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME`, then `python3 scripts/ebay_oauth.py`. `setup.sh` walks through creating the keys, a sandbox test seller and the RuName. Sandbox availability varies by account. |
 
 Database password and internal tokens are generated for you. Start with `EBAY_ENV=sandbox`.
 

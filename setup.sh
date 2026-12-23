@@ -85,18 +85,37 @@ else
 fi
 [ -f config/channels.env ] || : > config/channels.env
 
-bold "5/5  eBay (optional now, needed for live listings and orders)"
+bold "5/5  eBay (optional now; needed for live listings and orders)"
 cat <<TXT
-https://developer.ebay.com -> Application Keys. Start with the Sandbox keyset.
-Under User Tokens create a RuName with:
-  Auth accepted URL : https://$(get SMART_DOMAIN)/oauth/ebay/callback/
-  Auth declined URL : https://$(get SMART_DOMAIN)/oauth/ebay/declined/
-  Privacy policy URL: https://$(get SMART_DOMAIN)/privacy_policy.html
-Under Alerts & Notifications -> Marketplace Account Deletion (production keyset) enter:
-  Endpoint          : https://$(get SMART_DOMAIN)/ebay/marketplace-deletion
-  Verification token: (stored in .env as EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN)
+You can skip this and add it later by re-running ./setup.sh. Everything except the eBay sync works without it.
+
+A. Developer account + keys: https://developer.ebay.com -> sign in or register -> Application Keys.
+   Create a keyset. Start with the SANDBOX keyset (fake marketplace, no real listings).
+   Copy the App ID (Client ID) and Cert ID (Client Secret).
+B. Sandbox test seller (you do NOT need a real eBay seller account for sandbox):
+   Developer portal -> Hubs/Sandbox -> Create a test user (seller). Remember its username and password.
+   You sign in as THIS user in step D.
+C. Redirect URL (gives you a RuName): on the same Application Keys page click "User Tokens" for the keyset, then
+   "Add eBay Redirect URL" (wording may differ), and enter:
+     Display title      : $(get BUSINESS_NAME)
+     Auth accepted URL  : https://$(get SMART_DOMAIN)/oauth/ebay/callback/
+     Auth declined URL  : https://$(get SMART_DOMAIN)/oauth/ebay/declined/
+     Privacy policy URL : https://$(get SMART_DOMAIN)/privacy_policy.html
+   Save. eBay shows a RuName (a long string): copy it.
+D. Sign-in (below): open the link, sign in as the sandbox test seller, click Agree, copy the code shown on your page.
+E. Production only: Alerts & Notifications -> Marketplace Account Deletion, enter
+     Endpoint           : https://$(get SMART_DOMAIN)/ebay/marketplace-deletion
+     Verification token : the value of EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN in .env
 TXT
-ask EBAY_ENV "eBay environment (sandbox/production)"; ask EBAY_CLIENT_ID "eBay Client ID (App ID)"; ask EBAY_CLIENT_SECRET "eBay Client Secret" secret; ask EBAY_RUNAME "eBay RuName"
+read -r -p "Set up eBay now? [y/N]: " do_ebay
+if [ "${do_ebay:-N}" = y ] || [ "${do_ebay:-N}" = Y ]; then
+  ask EBAY_ENV "eBay environment (sandbox/production)"; ask EBAY_CLIENT_ID "eBay Client ID (App ID)"; ask EBAY_CLIENT_SECRET "eBay Client Secret (Cert ID)" secret; ask EBAY_RUNAME "eBay RuName"
+  if [ -n "$(get EBAY_CLIENT_ID)" ] && [ -n "$(get EBAY_RUNAME)" ]; then
+    echo "The sign-in page needs your site running. Start it first if it is not: docker compose up -d"
+    read -r -p "Run the eBay sign-in now? [y/N]: " go
+    if [ "${go:-N}" = y ] || [ "${go:-N}" = Y ]; then python3 scripts/ebay_oauth.py || echo "Sign-in did not finish; re-run: python3 scripts/ebay_oauth.py"; fi
+  fi
+fi
 
 bold "Next"
 cat <<'TXT'
