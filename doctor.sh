@@ -13,6 +13,8 @@ tok="$(get DISCORD_BOT_TOKEN)"
 if [ -n "$tok" ]; then
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bot $tok" https://discord.com/api/v10/users/@me)
   [ "$code" = 200 ] && ok "bot token accepted" || bad "Discord rejected the bot token (HTTP $code)"
+  flags=$(curl -s -H "Authorization: Bot $tok" https://discord.com/api/v10/applications/@me | python3 -c 'import sys,json;print(json.load(sys.stdin).get("flags",0))' 2>/dev/null || echo 0)
+  [ $(( ${flags:-0} & ((1<<18)|(1<<19)) )) -ne 0 ] && ok "Message Content Intent enabled" || bad "Message Content Intent is OFF: Developer Portal -> your app -> Bot -> Message Content Intent -> Save"
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bot $tok" "https://discord.com/api/v10/guilds/$(get DISCORD_GUILD_ID)/channels")
   [ "$code" = 200 ] && ok "bot is in your server" || bad "bot cannot see the server (HTTP $code): was it invited?"
 fi

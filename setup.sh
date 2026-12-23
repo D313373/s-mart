@@ -67,13 +67,14 @@ echo "Use these URLs in the Discord Developer Portal (General Information -> Ter
 bold "4/5  Discord"
 cat <<'TXT'
 1. https://discord.com/developers/applications -> New Application. Copy the Application ID and Public Key.
-2. Bot tab -> Reset Token -> copy it. Turn on "Message Content Intent".
-3. OAuth2 -> URL Generator: scopes bot + applications.commands; permissions Manage Channels, Manage Threads,
-   Send Messages, Read Message History, Embed Links, Attach Files, Add Reactions. Open the URL to add the bot to YOUR server.
+2. Bot tab -> Reset Token -> copy it. Switch ON "Message Content Intent" and Save (Discord does not allow this to be automated).
+3. After you enter the Application ID below, this script prints a ready-made invite link with every permission preset.
 4. In Discord: User Settings -> Advanced -> Developer Mode, then right-click your server -> Copy Server ID.
 5. After the stack is up, set "Interactions Endpoint URL" to https://<your domain>/interactions
 TXT
-ask DISCORD_APPLICATION_ID "Application ID"; ask DISCORD_PUBLIC_KEY "Public Key"; ask DISCORD_BOT_TOKEN "Bot token" secret; ask DISCORD_GUILD_ID "Server (guild) ID"
+ask DISCORD_APPLICATION_ID "Application ID"; ask DISCORD_PUBLIC_KEY "Public Key"; ask DISCORD_BOT_TOKEN "Bot token" secret
+[ -z "$(get DISCORD_APPLICATION_ID)" ] || echo "Invite your bot (all permissions preset): https://discord.com/oauth2/authorize?client_id=$(get DISCORD_APPLICATION_ID)&scope=bot%20applications.commands&permissions=326417632336"
+ask DISCORD_GUILD_ID "Server (guild) ID (after inviting the bot)"
 ask DEVIN_API_KEY "AI agent key (DEVIN_API_KEY)" secret; ask DEVIN_ORG_ID "AI agent organisation ID (DEVIN_ORG_ID)"
 mkdir -p config
 if [ -n "$(get DISCORD_BOT_TOKEN)" ] && [ -n "$(get DISCORD_GUILD_ID)" ]; then
