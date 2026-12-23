@@ -2,7 +2,7 @@
 # Checks the minimum S-Mart needs. Exits non-zero if something required is broken.
 cd "$(dirname "$0")"
 fail=0; ok() { printf '  [ ok ] %s\n' "$*"; }; bad() { printf '  [FAIL] %s\n' "$*"; fail=1; }; warn() { printf '  [warn] %s\n' "$*"; }
-k=''; get() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//'; }
+curl_k=''; get() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*//'; }
 [ -f .env ] || { echo "No .env: run ./setup.sh"; exit 1; }
 echo "Config"
 for k in SMART_DOMAIN DB_PASSWORD SMART_API_TOKEN DISCORD_BOT_TOKEN DISCORD_APPLICATION_ID DISCORD_PUBLIC_KEY DISCORD_GUILD_ID DEVIN_API_KEY DEVIN_ORG_ID DEVIN_AGENT_TOOL_TOKEN; do
@@ -17,13 +17,13 @@ if [ -n "$tok" ]; then
   [ "$code" = 200 ] && ok "bot is in your server" || bad "bot cannot see the server (HTTP $code): was it invited?"
 fi
 echo "Public site"
-d="$(get SMART_DOMAIN)"; [ "$d" = localhost ] && k=-k
+d="$(get SMART_DOMAIN)"; [ "$d" = localhost ] && curl_k=-k
 for p in privacy_policy.html terms-of-service.html oauth/ebay/callback/ oauth/ebay/declined/; do
-  code=$(curl -s $k -m 10 -o /dev/null -w '%{http_code}' "https://$d/$p" || echo 000)
+  code=$(curl -s $curl_k -m 10 -o /dev/null -w '%{http_code}' "https://$d/$p" || echo 000)
   [ "$code" = 200 ] && ok "https://$d/$p" || bad "https://$d/$p -> HTTP $code (is DNS set and the stack up?)"; done
-code=$(curl -s $k -m 10 -H "Authorization: Bearer $(get SMART_API_TOKEN)" -o /dev/null -w '%{http_code}' "https://$d/v1/health" || echo 000)
+code=$(curl -s $curl_k -m 10 -H "Authorization: Bearer $(get SMART_API_TOKEN)" -o /dev/null -w '%{http_code}' "https://$d/v1/health" || echo 000)
 [ "$code" = 200 ] && ok "inventory API healthy" || bad "inventory API -> HTTP $code"
-code=$(curl -s $k -m 10 -o /dev/null -w '%{http_code}' "https://$d/ebay/marketplace-deletion?challenge_code=doctor" || echo 000)
+code=$(curl -s $curl_k -m 10 -o /dev/null -w '%{http_code}' "https://$d/ebay/marketplace-deletion?challenge_code=doctor" || echo 000)
 [ "$code" = 200 ] && ok "eBay deletion endpoint answers challenges" || warn "eBay deletion endpoint -> HTTP $code"
 echo "eBay"
 if [ -n "$(get EBAY_CLIENT_ID)" ] && [ -n "$(get EBAY_CLIENT_SECRET)" ]; then
