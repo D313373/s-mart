@@ -54,19 +54,22 @@ function writeState(stateFile: string | undefined, messageId: string | undefined
 
 export function welcomeGuideBody(guildId: string): Record<string, unknown> {
   const ch = (id: string) => `https://discord.com/channels/${guildId}/${id}`;
+  const env = (k: string) => (process.env[k] ?? "").trim() || "000000000000000000";
   const links = [
-    ["Intake", "000000000000000000"],
-    ["Listings", "000000000000000000"],
-    ["Inventory", "000000000000000000"],
-    ["Approvals", "000000000000000000"],
-    ["Orders + shipping", "000000000000000000"],
-    ["System alerts", "000000000000000000"],
+    ["Intake", env("DISCORD_CHANNEL_INTAKE")],
+    ["Listings", env("DISCORD_CHANNEL_LISTINGS")],
+    ["Inventory", env("DISCORD_CHANNEL_INVENTORY")],
+    ["Approvals", env("DISCORD_CHANNEL_APPROVALS")],
+    ["Orders + shipping", env("DISCORD_CHANNEL_ORDERS_CS")],
+    ["System alerts", env("DISCORD_CHANNEL_AGENT_ALERTS")],
   ];
+  let next = 0;
+  const description = WELCOME_GUIDE_DESCRIPTION.replace(/<#0{18}>/g, () => `<#${links[next++]?.[1] ?? "0"}>`);
   return {
     embeds: [
       {
         title: "Welcome to S-Mart ops",
-        description: WELCOME_GUIDE_DESCRIPTION,
+        description,
         color: 0x2b6cb0,
         footer: { text: `${WELCOME_GUIDE_MARKER} · workflow: intake → review → inventory → shipping` },
       },

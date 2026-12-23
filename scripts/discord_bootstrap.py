@@ -20,6 +20,8 @@ CHANNELS = {  # name -> (env var, topic)
     "approvals": ("DISCORD_CHANNEL_APPROVALS", "Agent-proposed edits and sensitive changes need a human here."),
     "orders-cs": ("DISCORD_CHANNEL_ORDERS_CS", "New sales, shipping and buyer problems."),
     "agent-alerts": ("DISCORD_CHANNEL_AGENT_ALERTS", "System health and sync failures."),
+    "admin": ("DISCORD_CHANNEL_ADMIN", "Bot settings and AI model selection (/models)."),
+    "welcome": ("DISCORD_CHANNEL_WELCOME", "Orientation guide for your team."),
 }
 
 
