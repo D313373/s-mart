@@ -73,7 +73,7 @@ cat <<'TXT'
 5. After the stack is up, set "Interactions Endpoint URL" to https://<your domain>/interactions
 TXT
 ask DISCORD_APPLICATION_ID "Application ID"; ask DISCORD_PUBLIC_KEY "Public Key"; ask DISCORD_BOT_TOKEN "Bot token" secret
-[ -z "$(get DISCORD_APPLICATION_ID)" ] || echo "Invite your bot (all permissions preset): https://discord.com/oauth2/authorize?client_id=$(get DISCORD_APPLICATION_ID)&scope=bot%20applications.commands&permissions=326417632336"
+[ -z "$(get DISCORD_APPLICATION_ID)" ] || echo "Invite your bot (all permissions preset): https://discord.com/oauth2/authorize?client_id=$(get DISCORD_APPLICATION_ID)&scope=bot%20applications.commands&permissions=2252126231317584"
 ask DISCORD_GUILD_ID "Server (guild) ID (after inviting the bot)"
 ask DEVIN_API_KEY "AI agent key (DEVIN_API_KEY)" secret; ask DEVIN_ORG_ID "AI agent organisation ID (DEVIN_ORG_ID)"
 mkdir -p config
