@@ -39,7 +39,7 @@ services:
       AGENT_BASE_URL: "http://127.0.0.1:3000"
     command: ["npx", "tsx", "gateway/discord-gateway.ts"]
     depends_on: [api]
-    volumes: [state:/opt/smart-discord-ops/state]
+    volumes: [state:/opt/smart-discord-ops/state, intake-data:/opt/smart-discord-ops/intake]
 
   agent:
     build: { context: ., dockerfile: docker/discord.Dockerfile }
