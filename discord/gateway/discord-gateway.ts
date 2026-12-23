@@ -2007,8 +2007,12 @@ async function startGatewaySocket(token: string, guildId: string) {
       }
     });
 
-    ws.addEventListener("close", () => {
-      console.error("[gateway] socket closed; reconnecting in 5s");
+    ws.addEventListener("close", (ev: { code?: number }) => {
+      if (ev?.code === 4014)
+        console.error("[gateway] Discord refused the connection: enable the Message Content intent on your bot's Bot page in the Developer Portal");
+      else if (ev?.code === 4004)
+        console.error("[gateway] Discord rejected the bot token: check DISCORD_BOT_TOKEN");
+      console.error(`[gateway] socket closed (code ${ev?.code ?? "?"}); reconnecting in 5s`);
       socketReady = false;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
       setTimeout(() => void connect(), 5000);
