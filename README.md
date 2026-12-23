@@ -82,8 +82,10 @@ Adding Shopify or WooCommerce means writing a sibling of the Hostinger publisher
 
 Honest list, so you do not discover these the hard way:
 
-- The compose stack and setup scripts were written during extraction and were **not run end to end** (no Docker
-  daemon was available when they were written). Expect to fix small things; `./doctor.sh` is there to find them.
+- The compose stack was smoke-tested locally (Docker via Colima) with dummy credentials: database, API, HTTPS pages,
+  eBay deletion endpoint, category map, and every container start and fail cleanly without credentials. It has **not**
+  yet been run with real Discord, AI-agent or eBay credentials, so the live Discord and eBay paths in this packaged form
+  are unverified.
 - Only eBay and the Hostinger web store have adapters. Shopify/WooCommerce are planned, not built.
 - Some unit tests from the original tree were quarantined in `sync/tests/_quarantine/` (they fail against the extracted
   code and need porting). The remaining tests pass (`cd sync && python3 -m unittest discover -s tests`).
@@ -95,3 +97,13 @@ Honest list, so you do not discover these the hard way:
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Categories (web-store collections)
+
+Products are filed into web-store collections by their eBay category ID using the `category_map` table. The first time,
+add each category yourself (afterwards the agent can map new eBay categories to the ones you already have):
+
+```bash
+curl -X PUT -H "Authorization: Bearer $SMART_API_TOKEN" -d '{"smart_category":"Components","hostinger_collection_id":"pcol_..."}' \
+  https://YOUR_DOMAIN/v1/category-map/170083
+```

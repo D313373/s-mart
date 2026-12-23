@@ -1,3 +1,4 @@
+DirectorySlash Off
 RewriteEngine On
 RewriteRule ^v1(?:/(.*))?$ v1.php [L,QSA]
 RewriteRule ^ebay/marketplace-deletion/?$ ebay/marketplace-deletion/index.php [L,QSA]

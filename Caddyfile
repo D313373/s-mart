@@ -1,11 +1,22 @@
 # Automatic HTTPS (Let's Encrypt) for {$SMART_DOMAIN}. DNS must point here and ports 80/443 must be open.
 {$SMART_DOMAIN} {
 	encode gzip
-	handle /v1/* { reverse_proxy api:80 }
-	handle /ebay/* { reverse_proxy api:80 }
-	handle /uploads/* { reverse_proxy api:80 }
-	handle /interactions { reverse_proxy gateway:8787 }
-	handle /agent-api/* { reverse_proxy gateway:8790 }
+
+	handle /v1/* {
+		reverse_proxy api:80
+	}
+	handle /ebay/* {
+		reverse_proxy api:80
+	}
+	handle /uploads/* {
+		reverse_proxy api:80
+	}
+	handle /interactions {
+		reverse_proxy gateway:8787
+	}
+	handle /agent-api/* {
+		reverse_proxy gateway:8790
+	}
 	handle {
 		root * /srv/site
 		try_files {path} {path}/index.html

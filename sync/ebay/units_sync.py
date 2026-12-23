@@ -1169,6 +1169,8 @@ def suggest_sku_map(units_brief: List[Dict[str, Any]], ebay_skus: List[Dict[str,
 
 
 def _load_env_file(path: str) -> None:
+    if not os.path.exists(path):
+        return  # containers pass configuration through the environment
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             s = line.strip()

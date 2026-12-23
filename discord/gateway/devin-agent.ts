@@ -989,7 +989,7 @@ async function main(): Promise<void> {
       gateway: gatewayCall,
       escalate: async (text) => (ordersCs ? (await postDiscordMessage({ channelId: ordersCs, content: text })).ok : false),
     });
-  }).listen(num("DEVIN_AGENT_TOOL_PORT", 8790), "127.0.0.1");
+  }).listen(num("DEVIN_AGENT_TOOL_PORT", 8790), env("DEVIN_AGENT_TOOL_HOST", "127.0.0.1"));
 
   const tick = async () => {
     try {

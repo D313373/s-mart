@@ -31,7 +31,7 @@ ask BUSINESS_NAME "Business name"
 ask CONTACT_EMAIL "Contact email"
 
 bold "2/5  Generating internal secrets"
-gen DB_PASSWORD 18; gen SMART_API_TOKEN 24; gen DISCORD_CHANNEL_BEARER 24; gen EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN 24
+gen DB_PASSWORD 18; gen DEVIN_AGENT_TOOL_TOKEN 24; gen SMART_API_TOKEN 24; gen DISCORD_CHANNEL_BEARER 24; gen EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN 24
 set_kv EBAY_MARKETPLACE_DELETION_ENDPOINT "https://$(get SMART_DOMAIN)/ebay/marketplace-deletion"
 echo "done"
 
@@ -50,7 +50,7 @@ cat <<'TXT'
 5. After the stack is up, set "Interactions Endpoint URL" to https://<your domain>/interactions
 TXT
 ask DISCORD_APPLICATION_ID "Application ID"; ask DISCORD_PUBLIC_KEY "Public Key"; ask DISCORD_BOT_TOKEN "Bot token" secret; ask DISCORD_GUILD_ID "Server (guild) ID"
-ask DEVIN_API_KEY "AI agent key (DEVIN_API_KEY)" secret
+ask DEVIN_API_KEY "AI agent key (DEVIN_API_KEY)" secret; ask DEVIN_ORG_ID "AI agent organisation ID (DEVIN_ORG_ID)"
 mkdir -p config
 if [ -n "$(get DISCORD_BOT_TOKEN)" ] && [ -n "$(get DISCORD_GUILD_ID)" ]; then
   python3 scripts/discord_bootstrap.py

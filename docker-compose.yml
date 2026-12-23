@@ -35,7 +35,7 @@ services:
     <<: *env
     environment:
       SMART_API_BASE: "http://api/v1"
-      AGENT_BASE_URL: "http://agent:3000"
+      AGENT_BASE_URL: "http://127.0.0.1:3000"
     command: ["npx", "tsx", "gateway/discord-gateway.ts"]
     depends_on: [api]
     volumes: [state:/opt/smart-discord-ops/state]
@@ -45,8 +45,10 @@ services:
     <<: *env
     environment:
       SMART_API_BASE: "http://api/v1"
+      DEVIN_AGENT_TOOL_HOST: "0.0.0.0"
     command: ["npx", "tsx", "gateway/devin-agent.ts"]
-    depends_on: [api]
+    network_mode: "service:gateway"   # the gateway, agent, intake and sync trust loopback only, so they share one network
+    depends_on: [gateway]
     volumes: [state:/opt/smart-discord-ops/state]
 
   intake:
@@ -54,10 +56,11 @@ services:
     <<: *env
     environment:
       SMART_API_BASE: "http://api/v1"
-      DISCORD_GATEWAY_NOTIFY_URL: "http://gateway:8787/v1/notify"
+      DISCORD_GATEWAY_NOTIFY_URL: "http://127.0.0.1:8787/v1/notify"
     working_dir: /opt/smart-discord-ops/mail-intake
     command: ["python3", "discord_intake_server.py"]
-    depends_on: [api, gateway]
+    network_mode: "service:gateway"
+    depends_on: [gateway]
     volumes: [state:/opt/smart-discord-ops/state]
 
   sync:
@@ -65,8 +68,9 @@ services:
     <<: *env
     environment:
       SMART_API_BASE: "http://api/v1"
-      DISCORD_GATEWAY_NOTIFY_URL: "http://gateway:8787/v1/notify"
-    depends_on: [api]
+      DISCORD_GATEWAY_NOTIFY_URL: "http://127.0.0.1:8787/v1/notify"
+    network_mode: "service:gateway"
+    depends_on: [gateway]
     volumes: [state:/opt/smart-discord-ops/state]
     profiles: ["sync"]   # enable once eBay credentials are in .env:  docker compose --profile sync up -d
 
