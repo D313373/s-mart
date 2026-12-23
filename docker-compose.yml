@@ -74,6 +74,13 @@ services:
     volumes: [state:/opt/smart-discord-ops/state]
     profiles: ["sync"]   # enable once eBay credentials are in .env:  docker compose --profile sync up -d
 
+  tunnel:   # no-domain mode: free HTTPS URL via Cloudflare quick tunnel (URL changes on restart)
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--url", "http://caddy:80"]
+    depends_on: [caddy]
+    profiles: ["tunnel"]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -83,6 +90,5 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./site:/srv/site:ro
       - caddy-data:/data
-    depends_on: [api, gateway]
 
 volumes: { db-data: {}, uploads: {}, deletion-queue: {}, state: {}, caddy-data: {} }

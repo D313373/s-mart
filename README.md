@@ -33,13 +33,13 @@ The inventory database is the source of truth. Discord is the interface. Marketp
 
 ## Quick start
 
-You need: Docker with Compose v2, a domain you control (DNS pointing at your machine, ports 80/443 open),
-a Discord account, and optionally an eBay developer account.
+You need: Docker with Compose v2 (and a running engine), a Discord account, and optionally an eBay developer account.
+A domain is **not** required to try it: `setup.sh` can give you a free HTTPS URL through a Cloudflare tunnel.
 
 ```bash
 git clone <this repo> s-mart && cd s-mart
 ./setup.sh              # guided: generates secrets, public pages, creates your Discord channels
-docker compose up -d --build
+docker compose up -d --build        # if you chose the tunnel: docker compose --profile tunnel up -d --build
 ./doctor.sh             # checks every credential and URL, tells you what is wrong
 ```
 
@@ -58,11 +58,13 @@ writing the IDs to `config/channels.env` so you never copy a channel ID by hand.
 
 Database password and internal tokens are generated for you. Start with `EBAY_ENV=sandbox`.
 
-### No public domain?
+### Domain or tunnel?
 
-Discord and eBay need HTTPS URLs they can reach. On a laptop use a tunnel (Cloudflare Tunnel or ngrok) pointing at
-port 80/443 and set `SMART_DOMAIN` to the tunnel hostname. Free tunnel URLs change on restart and eBay needs stable ones, so
-use a named tunnel on a domain you own for anything beyond a first look.
+- **Domain (permanent):** point a DNS A record at your server, open ports 80 and 443, choose option 1 in `setup.sh`.
+  Caddy obtains and renews the HTTPS certificate automatically.
+- **No domain (trying it out):** choose option 2. A Cloudflare quick tunnel gives you a random `*.trycloudflare.com`
+  HTTPS URL with no DNS and no open ports. The URL changes whenever the tunnel container restarts, so you would have to
+  update it in the Discord and eBay portals; eBay in particular wants stable URLs for production.
 
 ## eBay compliance you must handle
 

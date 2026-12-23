@@ -1,5 +1,5 @@
-# Automatic HTTPS (Let's Encrypt) for {$SMART_DOMAIN}. DNS must point here and ports 80/443 must be open.
-{$SMART_DOMAIN} {
+# SMART_SITE_ADDRESS is your domain (automatic HTTPS via Let's Encrypt) or ":80" when a tunnel terminates TLS for you.
+{$SMART_SITE_ADDRESS} {
 	encode gzip
 
 	handle /v1/* {

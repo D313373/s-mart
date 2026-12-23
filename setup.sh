@@ -25,11 +25,30 @@ ask() { # ask VAR "prompt" [secret]
 gen() { [ -n "$(get "$1")" ] || set_kv "$1" "$(openssl rand -hex "${2:-24}")"; }
 
 bold "1/5  Your site"
-echo "S-Mart serves your privacy policy, terms and OAuth pages over HTTPS (needed by Discord and eBay)."
-echo "You need a domain whose DNS points at this machine, with ports 80 and 443 open. Caddy gets the certificate automatically."
-ask SMART_DOMAIN "Domain (e.g. smart.example.com)"
+echo "Discord and eBay need public HTTPS URLs for your privacy policy, terms and OAuth pages."
+echo
+echo "  1) I have a domain pointing at this machine (ports 80/443 open)   - permanent, best for real use"
+echo "  2) I do NOT have a domain: use a free Cloudflare tunnel            - perfect for trying it out;"
+echo "     the URL changes whenever the tunnel restarts, so update Discord/eBay if it does"
+read -r -p "Choose 1 or 2 [2]: " mode; mode="${mode:-2}"
 ask BUSINESS_NAME "Business name"
 ask CONTACT_EMAIL "Contact email"
+if [ "$mode" = 1 ]; then
+  ask SMART_DOMAIN "Domain (e.g. smart.example.com)"
+  set_kv SMART_SITE_ADDRESS "$(get SMART_DOMAIN)"
+else
+  set_kv SMART_SITE_ADDRESS ":80"
+  echo "Starting the tunnel to get your public URL (needs internet)..."
+  [ -n "$(get DB_PASSWORD)" ] || set_kv DB_PASSWORD "$(openssl rand -hex 18)"
+  [ -n "$(get SMART_API_TOKEN)" ] || set_kv SMART_API_TOKEN "$(openssl rand -hex 24)"
+  mkdir -p config; [ -f config/channels.env ] || : > config/channels.env
+  docker compose --profile tunnel up -d caddy tunnel &>/dev/null
+  url=""; for _ in $(seq 1 45); do
+    url="$(docker compose logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)"; [ -n "$url" ] && break; sleep 2; done
+  [ -n "$url" ] || { echo "Could not get a tunnel URL. Check: docker compose logs tunnel"; exit 1; }
+  set_kv SMART_DOMAIN "${url#https://}"
+  echo "Your public URL: $url"
+fi
 
 bold "2/5  Generating internal secrets"
 gen DB_PASSWORD 18; gen DEVIN_AGENT_TOOL_TOKEN 24; gen SMART_API_TOKEN 24; gen DISCORD_CHANNEL_BEARER 24; gen EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN 24
@@ -75,7 +94,7 @@ ask EBAY_ENV "eBay environment (sandbox/production)"; ask EBAY_CLIENT_ID "eBay C
 
 bold "Next"
 cat <<'TXT'
-  docker compose up -d --build        # start the stack
+  docker compose up -d --build        # start the stack (add --profile tunnel if you chose the tunnel)
   ./doctor.sh                         # check every credential and URL
   python3 scripts/ebay_oauth.py       # one-time eBay sign-in (needs the stack up for the callback page)
   docker compose --profile sync up -d # start eBay sync once the refresh token is saved
