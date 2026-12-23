@@ -6,6 +6,7 @@ bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing required tool: $1 ($2)"; exit 1; }; }
 need docker "https://docs.docker.com/get-docker/"; need python3 "python 3.9+"; need openssl "openssl"
 docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required."; exit 1; }
+docker info &>/dev/null || { echo "Docker is installed but its engine is not running. Start Docker Desktop, or run: colima start"; exit 1; }
 
 [ -f .env ] || cp .env.example .env
 chmod 600 .env
