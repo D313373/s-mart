@@ -117,6 +117,9 @@ if [ "${do_ebay:-N}" = y ] || [ "${do_ebay:-N}" = Y ]; then
   fi
 fi
 
+bold "Your checklist (every URL to paste and where to find each token)"
+python3 scripts/checklist.py | sed -n "1,200p"
+
 bold "Next"
 cat <<'TXT'
   docker compose up -d --build        # start the stack (add --profile tunnel if you chose the tunnel)

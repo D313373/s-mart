@@ -15,3 +15,4 @@ state/
 discord/.agent-serve/
 discord/intake/
 *.before-*
+SETUP-CHECKLIST.md
