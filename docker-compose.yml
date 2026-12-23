@@ -85,7 +85,7 @@ services:
     image: caddy:2
     restart: unless-stopped
     env_file: [.env]
-    ports: ["80:80", "443:443"]
+    ports: ["${SMART_HTTP_BIND:-0.0.0.0:80}:80", "${SMART_HTTPS_BIND:-0.0.0.0:443}:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./site:/srv/site:ro
