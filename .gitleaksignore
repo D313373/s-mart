@@ -1,0 +1,8 @@
+# Test fixtures (fake idempotency keys), reviewed: not secrets
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:107
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:114
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:131
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:231
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:250
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:api/integrations/hostinger/tests/catalog-apply-test.php:generic-api-key:79
+0f57312e9a3e6df0e265c6f64f940c88a178bd1a:discord/mail-intake/tests/test_unit_identity_everywhere.py:generic-api-key:62
