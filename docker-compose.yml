@@ -6,6 +6,7 @@ x-env: &env
 services:
   db:
     image: mariadb:11
+    command: ["--sql-mode=NO_ENGINE_SUBSTITUTION"]   # match the non-strict mode the app was written against
     <<: *env
     environment:
       MARIADB_DATABASE: ${DB_NAME}
@@ -49,7 +50,7 @@ services:
     command: ["npx", "tsx", "gateway/devin-agent.ts"]
     network_mode: "service:gateway"   # the gateway, agent, intake and sync trust loopback only, so they share one network
     depends_on: [gateway]
-    volumes: [state:/opt/smart-discord-ops/state]
+    volumes: [state:/opt/smart-discord-ops/state, intake-data:/opt/smart-discord-ops/intake]
 
   intake:
     build: { context: ., dockerfile: docker/discord.Dockerfile }
@@ -61,7 +62,7 @@ services:
     command: ["python3", "discord_intake_server.py"]
     network_mode: "service:gateway"
     depends_on: [gateway]
-    volumes: [state:/opt/smart-discord-ops/state]
+    volumes: [state:/opt/smart-discord-ops/state, intake-data:/opt/smart-discord-ops/intake]
 
   sync:
     build: { context: ., dockerfile: docker/sync.Dockerfile }
@@ -91,4 +92,4 @@ services:
       - ./site:/srv/site:ro
       - caddy-data:/data
 
-volumes: { db-data: {}, uploads: {}, deletion-queue: {}, state: {}, caddy-data: {} }
+volumes: { db-data: {}, uploads: {}, deletion-queue: {}, state: {}, intake-data: {}, caddy-data: {} }

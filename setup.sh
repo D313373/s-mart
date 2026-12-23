@@ -54,6 +54,7 @@ else
   echo "Your public URL: $url"
 fi
 
+set_kv DEVIN_AGENT_PUBLIC_BASE "https://$(get SMART_DOMAIN)/agent-api"
 bold "2/5  Generating internal secrets"
 gen DB_PASSWORD 18; gen DEVIN_AGENT_TOOL_TOKEN 24; gen SMART_API_TOKEN 24; gen DISCORD_CHANNEL_BEARER 24; gen EBAY_MARKETPLACE_DELETION_VERIFICATION_TOKEN 24
 set_kv EBAY_MARKETPLACE_DELETION_ENDPOINT "https://$(get SMART_DOMAIN)/ebay/marketplace-deletion"
