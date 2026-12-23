@@ -84,10 +84,11 @@ Adding Shopify or WooCommerce means writing a sibling of the Hostinger publisher
 
 Honest list, so you do not discover these the hard way:
 
-- The compose stack was smoke-tested locally (Docker via Colima) with dummy credentials: database, API, HTTPS pages,
-  eBay deletion endpoint, category map, and every container start and fail cleanly without credentials. It has **not**
-  yet been run with real Discord, AI-agent or eBay credentials, so the live Discord and eBay paths in this packaged form
-  are unverified.
+- The stack has been run end to end on a real server with a real Discord bot: HTTPS and the generated public pages, the
+  inventory API, the eBay deletion endpoint, Discord slash commands, the stock board and the intake thread flow.
+  Bugs found that way are fixed in this repo (database strict mode, shared intake folder, loopback-only services).
+- **Not yet verified with real accounts:** AI photo reading end to end, eBay sign-in and sync, and the Hostinger web-store
+  publisher in this packaged form.
 - Only eBay and the Hostinger web store have adapters. Shopify/WooCommerce are planned, not built.
 - Some unit tests from the original tree were quarantined in `sync/tests/_quarantine/` (they fail against the extracted
   code and need porting). The remaining tests pass (`cd sync && python3 -m unittest discover -s tests`).
