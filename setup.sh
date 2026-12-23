@@ -47,6 +47,10 @@ else
     url="$(docker compose logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)"; [ -n "$url" ] && break; sleep 2; done
   [ -n "$url" ] || { echo "Could not get a tunnel URL. Check: docker compose logs tunnel"; exit 1; }
   set_kv SMART_DOMAIN "${url#https://}"
+  echo "Waiting for the URL to become reachable (can take up to a couple of minutes)..."
+  reachable=0
+  for _ in $(seq 1 90); do [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$url/" || true)" != 000 ] && { reachable=1; break; }; sleep 2; done
+  [ "$reachable" = 1 ] || echo "WARNING: $url is not reachable from here yet. Quick-tunnel DNS can lag, or your network may block it. The rest of setup continues, but Discord/eBay cannot use this URL until it resolves (test with: curl -I $url). If it never does, use option 1 with a real domain."
   echo "Your public URL: $url"
 fi
 

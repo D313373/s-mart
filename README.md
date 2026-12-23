@@ -62,7 +62,7 @@ Database password and internal tokens are generated for you. Start with `EBAY_EN
 
 - **Domain (permanent):** point a DNS A record at your server, open ports 80 and 443, choose option 1 in `setup.sh`.
   Caddy obtains and renews the HTTPS certificate automatically.
-- **No domain (trying it out):** choose option 2. A Cloudflare quick tunnel gives you a random `*.trycloudflare.com`
+- **No domain (trying it out):** choose option 2 (experimental: in my own test the tunnel registered but its hostname never resolved, so verify with `curl -I` before relying on it). A Cloudflare quick tunnel gives you a random `*.trycloudflare.com`
   HTTPS URL with no DNS and no open ports. The URL changes whenever the tunnel container restarts, so you would have to
   update it in the Discord and eBay portals; eBay in particular wants stable URLs for production.
 
