@@ -28,9 +28,9 @@ bold "1/5  Your site"
 echo "Discord and eBay need public HTTPS URLs for your privacy policy, terms and OAuth pages."
 echo
 echo "  1) I have a domain pointing at this machine (ports 80/443 open)   - permanent, best for real use"
-echo "  2) I do NOT have a domain: use a free Cloudflare tunnel            - perfect for trying it out;"
+echo "  2) I do NOT have a domain: use a free Cloudflare tunnel            - EXPERIMENTAL, may be rejected by Discord/eBay;"
 echo "     the URL changes whenever the tunnel restarts, so update Discord/eBay if it does"
-read -r -p "Choose 1 or 2 [2]: " mode; mode="${mode:-2}"
+read -r -p "Choose 1 or 2 [1]: " mode; mode="${mode:-1}"
 ask BUSINESS_NAME "Business name"
 ask CONTACT_EMAIL "Contact email"
 if [ "$mode" = 1 ]; then

@@ -26,6 +26,22 @@ Everything below runs in your Discord server; the inventory database stays the s
 
 Stock and prices also sync to a web store (Hostinger today), including photos and collections.
 
+## Screenshots
+
+Real Discord channels from the deployment this was extracted from (personal details redacted).
+
+**Photo intake.** Post photos in `#intake`; the bot opens a thread per item, drafts a listing and waits for a human thumbs-up.
+![Photo intake thread](screenshots/intake-thread.png)
+
+**Inventory and listing edits.** The live stock board, and a listing thread with its photos and a Checkout button for editing.
+![Stock board and listing edit thread](screenshots/inventory-listing-edit.png)
+
+**Orders and stock lookups.** `/stock` in `#orders-cs`, plus a buyer question answered by the agent.
+![Orders channel](screenshots/orders-cs.png)
+
+**eBay buyer messages.** Each conversation is a thread with reply controls: send a draft, reply, escalate to `#approvals`, or mark resolved.
+![eBay buyer messages](screenshots/buyer-messages.png)
+
 > **Status: alpha, extracted from a production deployment.** It runs a real store today, but this packaged,
 > self-hostable form has not yet been run end to end by anyone but its author. See [Status](#status-and-known-gaps).
 
