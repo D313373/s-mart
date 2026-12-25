@@ -170,6 +170,72 @@ CREATE TABLE IF NOT EXISTS `orders` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE IF NOT EXISTS `repair_cases` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `service_tag` varchar(40) NOT NULL,
+  `model` varchar(200) DEFAULT NULL,
+  `status` varchar(40) NOT NULL DEFAULT 'diagnosing',
+  `summary` text DEFAULT NULL,
+  `discord_thread_id` varchar(32) DEFAULT NULL,
+  `created_by` varchar(80) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  `flags` varchar(200) NOT NULL DEFAULT '',
+  `sent_to_intake_at` datetime DEFAULT NULL,
+  `card_message_id` varchar(32) DEFAULT NULL,
+  `resources` text DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_repair_tag` (`service_tag`),
+  KEY `idx_repair_thread` (`discord_thread_id`),
+  KEY `idx_repair_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `repair_notes` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `case_id` bigint(20) unsigned NOT NULL,
+  `author` varchar(80) DEFAULT NULL,
+  `body` text NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_note_case` (`case_id`),
+  CONSTRAINT `fk_note_case` FOREIGN KEY (`case_id`) REFERENCES `repair_cases` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `repair_parts` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `case_id` bigint(20) unsigned NOT NULL,
+  `part_name` varchar(200) NOT NULL,
+  `part_number` varchar(100) DEFAULT NULL,
+  `part_number_confirmed` tinyint(1) NOT NULL DEFAULT 0,
+  `status` varchar(30) NOT NULL DEFAULT 'needed',
+  `vendor` varchar(100) DEFAULT NULL,
+  `listing_url` varchar(500) DEFAULT NULL,
+  `ebay_item_id` varchar(32) DEFAULT NULL,
+  `price_minor` bigint(20) DEFAULT NULL,
+  `order_ref` varchar(100) DEFAULT NULL,
+  `carrier` varchar(60) DEFAULT NULL,
+  `tracking_number` varchar(100) DEFAULT NULL,
+  `notes` text DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_part_case` (`case_id`),
+  CONSTRAINT `fk_part_case` FOREIGN KEY (`case_id`) REFERENCES `repair_cases` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `repair_media` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `case_id` bigint(20) unsigned NOT NULL,
+  `media_hash` char(64) NOT NULL,
+  `filename` varchar(255) DEFAULT NULL,
+  `media_type` varchar(100) DEFAULT NULL,
+  `url` varchar(500) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_repair_media` (`case_id`, `media_hash`),
+  CONSTRAINT `fk_media_case` FOREIGN KEY (`case_id`) REFERENCES `repair_cases` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS `review_alerts` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `alert_type` varchar(100) NOT NULL,

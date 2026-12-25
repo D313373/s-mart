@@ -4,7 +4,7 @@
  * `#intake` has no default (it stays disabled until DISCORD_CHANNEL_INTAKE is set).
  */
 
-export type ChannelName = "inventory" | "listings" | "orders-cs" | "agent-alerts" | "approvals" | "intake";
+export type ChannelName = "inventory" | "listings" | "orders-cs" | "agent-alerts" | "approvals" | "intake" | "repairs";
 
 export const CHANNEL_ENV: Record<ChannelName, string> = {
   inventory: "DISCORD_CHANNEL_INVENTORY",
@@ -13,6 +13,7 @@ export const CHANNEL_ENV: Record<ChannelName, string> = {
   "agent-alerts": "DISCORD_CHANNEL_AGENT_ALERTS",
   approvals: "DISCORD_CHANNEL_APPROVALS",
   intake: "DISCORD_CHANNEL_INTAKE",
+  repairs: "DISCORD_CHANNEL_REPAIRS",
 };
 
 export const DEFAULT_CHANNEL_IDS: Partial<Record<ChannelName, string>> = {

@@ -105,6 +105,7 @@ import {
   syncMessageCenter,
 } from "./message-center";
 import { approvalsChannel, buildChannelMap, channelId as channelIdFor } from "./channels";
+import { findRepair, handleRepairThreadMessage, isRepairThread, openRepair, refreshRepairPost, repairApi, retagRepair, sendRepairToIntake } from "./repairs";
 import {
   createProposal,
   handleProposalReaction,
@@ -373,6 +374,28 @@ async function registerSlashCommands(appId: string, guildId: string, token: stri
             { name: "on", value: "on" },
             { name: "off", value: "off" },
           ],
+        },
+      ],
+    },
+    {
+      name: "repair",
+      description: "Repair cases by service tag",
+      type: 1,
+      options: [
+        {
+          name: "open",
+          description: "Open a repair thread for a computer",
+          type: 1,
+          options: [
+            { name: "tag", description: "Service tag", type: 3, required: true },
+            { name: "model", description: "Model, e.g. HP Envy 15-es2xxx", type: 3, required: false },
+          ],
+        },
+        {
+          name: "retag",
+          description: "Correct the service tag of this thread's case",
+          type: 1,
+          options: [{ name: "tag", description: "Correct service tag", type: 3, required: true }],
         },
       ],
     },
@@ -1281,6 +1304,35 @@ async function handleInteraction(
       return;
     }
 
+    if (commandName === "repair") {
+      const appId = applicationId || String((body.application_id as string | undefined) ?? optionalEnv("DISCORD_APPLICATION_ID"));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ type: 5, data: { flags: 64 } }));
+      const sub = ((body.data as { options?: Array<{ name: string; options?: Array<{ name: string; value: string }> }> })?.options ?? [])[0];
+      const opt = (n: string) => String(sub?.options?.find((o) => o.name === n)?.value ?? "").trim();
+      const user = interactionUser(body);
+      void (async () => {
+        if (sub?.name === "retag") {
+          const r = await retagRepair(String((body as { channel_id?: string }).channel_id ?? ""), opt("tag"));
+          await editOriginalInteraction({
+            appId,
+            interactionToken: String(body.token ?? ""),
+            content: r.ok ? `Retagged the case to ${r.tag}; links and title updated.` : `Could not retag: ${r.error} (run this inside the repair post)`,
+            label: "repair-retag",
+          });
+          return;
+        }
+        const out = sub?.name === "open" && opt("tag") ? await openRepair(opt("tag"), opt("model"), user?.username ?? "staff") : { ok: false, error: "Use /repair open tag:<service tag> model:<model>, or /repair retag inside a repair post" };
+        await editOriginalInteraction({
+          appId,
+          interactionToken: String(body.token ?? ""),
+          content: out.ok ? `Opened <#${(out as { threadId?: string }).threadId}> for ${opt("tag").toUpperCase()}.` : `Could not open the repair case: ${out.error}`,
+          label: "repair",
+        });
+      })();
+      return;
+    }
+
     // /listing and aliases are gateway-native (no agent / no LLM inference).
     if (commandName === "listing" || commandName === "edit" || commandName === "modify") {
       const appId =
@@ -1425,7 +1477,41 @@ async function handleAlertRoute(bearer: string, req: IncomingMessage, res: Serve
   if ("error" in parsed) return sendJson(res, 400, { ok: false, error: parsed.error });
   if (!alertHub) return sendJson(res, 503, { ok: false, error: "alert hub not ready" });
   const out = await alertHub.raise(parsed);
+  const alertText = String((parsed as { text?: unknown }).text ?? "");
+  if (out.sent && /no row in category_map/i.test(alertText)) {
+    const alertsChannel = channelIdFor("agent-alerts") || "";
+    if (alertsChannel)
+      void forwardInbound({
+        channelId: alertsChannel,
+        channelName: "agent-alerts",
+        authorId: "system",
+        authorTag: "sync-alert",
+        content: `Automated task (no human asked): ${alertText}\nFollow the "Category mapping" instructions: use category_map_list, unit_lookup, then category_map_set if confident; otherwise say a human must decide.`,
+      }).catch(() => undefined);
+  }
   sendJson(res, 200, { ok: true, sent: out.sent, why: out.why });
+}
+
+/** POST /v1/repair-to-intake: send a repair case's photos and history into #intake as a normal intake item. */
+async function handleRepairToIntakeRoute(bearer: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!guardLocal(req, res, bearer)) return;
+  const body = await readJsonBody(req, res);
+  if (!body) return;
+  if (!intake) return sendJson(res, 503, { ok: false, error: "intake not ready" });
+  const found = await findRepair(typeof body.thread === "string" ? body.thread : null, typeof body.tag === "string" ? body.tag : null);
+  if (!found.ok) return sendJson(res, 404, { ok: false, error: String(found.data.error ?? "case not found") });
+  const c = found.data.case as Record<string, unknown>;
+  if (c.sent_to_intake_at && body.force !== true) return sendJson(res, 409, { ok: false, error: `already sent to intake at ${String(c.sent_to_intake_at)}; pass force=true to send again` });
+  const highlights = Array.isArray(body.highlights) ? body.highlights.map(String).slice(0, 12) : [];
+  const handler = intake;
+  const out = await sendRepairToIntake(found.data, highlights, String(body.by ?? "repairs"), (m) => handler.handleUpload(m as Parameters<IntakeGateway["handleUpload"]>[0]));
+  if (!out.ok) return sendJson(res, 422, { ok: false, error: out.error });
+  const tag = String(c.service_tag);
+  await repairApi("PATCH", `/repairs/${tag}`, { sent_to_intake: true });
+  await repairApi("POST", `/repairs/${tag}/notes`, { author: "system", body: "Sent to #intake with the repair history" });
+  const fresh = await repairApi("GET", `/repairs/${tag}`);
+  if (fresh.ok) await refreshRepairPost(fresh.data).catch(() => false);
+  sendJson(res, 200, { ok: true, intakeMessageId: out.messageId });
 }
 
 /** GET /v1/status: the same digest as /status, for the agent's status tool. */
@@ -1963,6 +2049,11 @@ async function startGatewaySocket(token: string, guildId: string) {
       }
 
       function routeMessage(msg: Parameters<IntakeGateway["onMessage"]>[0] & Parameters<typeof forwardAdminMessage>[0]) {
+        if (!msg.author?.bot) {
+          void isRepairThread(msg.channel_id)
+            .then((ok) => (ok ? handleRepairThreadMessage(msg as never) : undefined))
+            .catch((err) => console.error("[repairs] thread message failed", err instanceof Error ? err.message.slice(0, 120) : err));
+        }
         if (intake) {
           const intakeHandler = intake;
           void intakeHandler
@@ -1992,26 +2083,31 @@ async function startGatewaySocket(token: string, guildId: string) {
         const channelName = nameForChannel(msg.channel_id);
         const mentioned = Boolean(botUserId && msg.mentions?.some((m) => m.id === botUserId));
         // Mapped admin channels always; anywhere else only when @S-Mart is mentioned (or DISCORD_FORWARD_ALL=1)
-        if (!channelName && !mentioned && optionalEnv("DISCORD_FORWARD_ALL") !== "1") return;
         const content = botUserId ? msg.content.replace(new RegExp(`<@!?${botUserId}>`, "g"), "@S-Mart").trim() : msg.content;
-
-        void forwardInbound({
-          channelId: msg.channel_id,
-          guildId: msg.guild_id,
-          channelName,
-          authorId: msg.author?.id,
-          authorTag: msg.author?.username,
-          content: content || msg.content,
-          messageId: msg.id,
-        });
+        const go = (name: string | undefined, threadId?: string) =>
+          void forwardInbound({
+            channelId: msg.channel_id,
+            threadId,
+            guildId: msg.guild_id,
+            channelName: name,
+            authorId: msg.author?.id,
+            authorTag: msg.author?.username,
+            content: threadId ? `[Repair case thread ${threadId}] ${content || msg.content || ""}` : content || msg.content || "",
+            messageId: msg.id,
+          });
+        if (!channelName && !mentioned && optionalEnv("DISCORD_FORWARD_ALL") !== "1") {
+          // Posts inside the repairs forum always reach the agent (one session per post).
+          void isRepairThread(msg.channel_id).then((ok) => { if (ok) go("repairs", msg.channel_id); }).catch(() => undefined);
+          return;
+        }
+        go(channelName);
       }
     });
 
     ws.addEventListener("close", (ev: { code?: number }) => {
       if (ev?.code === 4014)
-        console.error("[gateway] Discord refused the connection: enable the Message Content intent on your bot's Bot page in the Developer Portal");
-      else if (ev?.code === 4004)
-        console.error("[gateway] Discord rejected the bot token: check DISCORD_BOT_TOKEN");
+        console.error("[gateway] Discord refused the connection: enable the Message Content intent on your bot's Bot page in the developer portal, then restart");
+      else if (ev?.code === 4004) console.error("[gateway] Discord rejected the bot token: check DISCORD_BOT_TOKEN");
       console.error(`[gateway] socket closed (code ${ev?.code ?? "?"}); reconnecting in 5s`);
       socketReady = false;
       if (heartbeatTimer) clearInterval(heartbeatTimer);
@@ -2198,6 +2294,10 @@ async function main() {
         path.startsWith("/listing-draft/"))
     ) {
       void handleListingDraft(token, channelBearer, req, res, path);
+      return;
+    }
+    if (req.method === "POST" && path === "/v1/repair-to-intake") {
+      void handleRepairToIntakeRoute(channelBearer, req, res);
       return;
     }
     if (req.method === "POST" && path === "/v1/alert") {

@@ -22,6 +22,14 @@ Everything below runs in your Discord server; the inventory database stays the s
   approval before anything is sent; `/escalate` hands a buyer problem to a human.
 - **Order tracking:** new eBay sales and unmatched order lines post to `#orders-cs`, stock quantities and statuses update from
   the sales, and items awaiting shipment are flagged on the stock board until eBay shows them fulfilled.
+- **Computer repairs by service tag:** the `#repairs` forum tracks one machine per post. Start a post with a photo of the
+  BIOS screen or bottom label (or put `ST: <tag>` in the title) and the bot reads the service tag with the vision model, opens
+  the case and posts the manufacturer support, driver and manual links. Diagnosis and troubleshooting notes, needed parts with
+  order/tracking details, status tags and photos all live on the post's card, which updates itself. Ask in the thread for live
+  eBay listings for a part number, cheapest first. `/repair open` and `/repair retag` manage cases directly; closing a case
+  sends the unit to `#intake` with its photos and repair history ("brand new SSD", "fans replaced") so the listing draft
+  mentions them. The agent never invents part numbers: unverified ones are marked unconfirmed, and buying is always left to a
+  human with the listing link.
 - **Health at a glance:** `/status` summarizes services, inventory, approvals and alerts; failures post to `#agent-alerts`.
 
 Stock and prices also sync to a web store (Hostinger today), including photos and collections.

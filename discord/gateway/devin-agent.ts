@@ -17,6 +17,8 @@ import { timingSafeEqual } from "node:crypto";
 import { loadUnitRows, searchRows, countRows, findUnit, detailOf, type UnitFilter, type SortKey, type GroupBy } from "./units-query";
 import { fetchStockSummary } from "./stock-slash";
 import { postDiscordMessage } from "../bot/lib/discord-rest";
+import { findRepair, openRepair, refreshRepairPost, repairApi, retagRepair, searchParts } from "./repairs";
+import { executeTool, toolDefinitions, type ToolCtx } from "./agent-tools";
 import { loadRoleSettings, storedApiKey } from "./role-model-config";
 
 const execFileAsync = promisify(execFile);
@@ -290,7 +292,7 @@ export function splitForDiscord(text: string, max = 1900): string[] {
 export function sessionPrompt(body: InboundBody, toolBase: string): string {
   const excluded = env("SHIPPING_EXCLUDED_COUNTRIES", "Turkey, Kazakhstan, Kyrgyzstan, Uzbekistan");
   const where = body.channelName ? `#${body.channelName}` : body.threadId ? `thread ${body.threadId}` : `channel ${body.channelId}`;
-  return `You are the S-Mart Discord operations assistant for a small eBay reseller. Staff talk to you in the S-Mart Discord server. Every chat message you send is posted verbatim into the Discord ${where} conversation, so reply exactly once per staff message, in short Discord-friendly text (no headings, under 1500 characters). Never ask about tooling, never open PRs, never clone repos, never browse the web except the S-Mart agent API below. Do not message anyone outside this conversation.
+  return `You are the S-Mart Discord operations assistant for a small eBay reseller. Staff talk to you in the S-Mart Discord server. Every chat message you send is posted verbatim into the Discord ${where} conversation, so reply exactly once per staff message, in short Discord-friendly text (no headings, under 1500 characters). Never ask about tooling, never open PRs, never clone repos, never browse the web except the S-Mart agent API below and, in #repairs only, web lookups of manufacturer documentation and parts catalogs to find part numbers. Do not message anyone outside this conversation.
 
 Source of truth: the S-Mart units database, reached only through the agent API. Never invent inventory, prices, SKUs, order status or approvals. If an API call fails, say so instead of guessing.
 
@@ -307,6 +309,19 @@ Agent API (base ${toolBase}, header "Authorization: Bearer $SMART_AGENT_TOKEN"; 
 - GET /cs/state - ALL eBay buyer messages and their outcome (status, category, price decision, draft/sent). Use this to see what the CS agent already decided about an offer before saying "I can't".
 - POST /cs/send JSON {"messageId":"<eBay message id>","body":"<optional staff wording; omit to send the draft>","approvedBy":"<discord user>"} - only when a staff member explicitly says to send it. Queues the reply; it goes out within about 10 minutes.
 - POST /escalate JSON {"summary":"...","buyer":"...","itemId":"...","urgency":"low|normal|high"} - posts a customer-service escalation to #orders-cs.
+- Repair cases (computers tracked by service tag; each is a post in the #repairs forum, and messages there reach you prefixed "[Repair case thread <id>]"; use that id as "thread"):
+  GET /repair/case?thread=<id> (or tag=<TAG>) - the case with its notes and parts.
+  POST /repair/note JSON {"thread":"<id>","body":"...","author":"<discord user>"} - save a diagnosis or troubleshooting note.
+  POST /repair/part JSON {"thread":"<id>","partName":"CPU fan 1","partNumber":"...","partNumberConfirmed":false,"status":"needed|ordered|shipped|delivered|installed|cancelled","vendor":"","listingUrl":"","ebayItemId":"","priceUsd":12.5,"orderRef":"","carrier":"","trackingNumber":"","notes":""} - add a part.
+  POST /repair/part/update JSON {"thread":"<id>","partId":N, ...any part fields above} - update a part (ordered, shipped, tracking, confirmed).
+  POST /repair/status JSON {"thread":"<id>","status":"diagnosing|waiting_on_parts|parts_ordered|ready_to_return|closed","summary":"<diagnosis>","flags":["needs_cloned","needs_unenrolled","needs_drivers","needs_firmware"]} - set status, the diagnosis summary and/or the work flags (flags REPLACES the whole list: send the full set that applies, [] to clear). Needs cloned = swap in a freshly erased cloned SSD with the OS installed; needs unenrolled = remove from a company enrollment / out-of-box experience.
+  POST /repair/retag JSON {"thread":"<id>","newTag":"<corrected>"} - fix a misread service tag: retags the case, rebuilds the support links, renames the post.
+  GET /repair/list?status= - cases. POST /repair/open JSON {"tag":"<service tag>","model":"...","requestedBy":"..."} - create a case and its forum post.
+  GET /parts/search?q=<part number>&limit=15 - live eBay listings for a part number, cheapest first (read-only).
+  Photos: images staff drop in the post are saved to the case automatically (the card shows the count).
+  Closing: POST /repair/status with "status":"closed" also sends the unit to #intake automatically (photos plus repair history) so a listing draft is created; add "highlights":["brand new SSD","fans replaced"] (short buyer-facing facts from the notes and installed parts; ask staff if unsure) and mention the result. "skipIntake":true prevents it. POST /repair/send-to-intake JSON {"thread":"<id>","highlights":[...],"force":false} sends without closing. It needs at least one saved photo.
+  The card at the top of the post updates itself after every change; confirm briefly in the thread. Part numbers: look them up on the web (manufacturer docs, parts catalogs), name the source, and save partNumberConfirmed=false until staff confirm; never guess. You cannot buy or add to cart: give the listing url and let staff buy, then record the order and tracking with /repair/part/update when staff tell you.
+- GET /category-map lists eBay category id to category. POST /category-map JSON {"ebayCategoryId":"...","category":"Components|Laptops|Printer Supplies","reason":"..."} maps a new eBay category; only when the units clearly fit, otherwise say a human must decide.
 Example: curl -s -H "Authorization: Bearer $SMART_AGENT_TOKEN" "${toolBase}/units/search?q=ddr4&availableOnly=true"
 
 Channels: #intake (photo intake; the worker drafts listings), #listings (draft cards: Approve publishes, Reject holds; /listing id:<ID> opens a listing thread), #inventory (live stock board), #approvals (edit proposals and money/public decisions), #orders-cs (buyer issues and shipping), #agent-alerts (infrastructure alerts). Slash commands /stock, /listing, /edit, /modify, /approve, /status are handled by the bot itself.
@@ -322,7 +337,7 @@ export function claudePrompt(body: InboundBody, stock: unknown): string {
   const where = body.channelName ? `#${body.channelName}` : body.threadId ? `thread ${body.threadId}` : `channel ${body.channelId}`;
   const excluded = env("SHIPPING_EXCLUDED_COUNTRIES", "Turkey, Kazakhstan, Kyrgyzstan, Uzbekistan");
   const snapshot = JSON.stringify(stock).slice(0, 5000);
-  return `You are the S-Mart Discord employee helper for a small eBay reseller. Reply to staff in the Discord ${where} conversation exactly once, in short Discord-friendly text (no headings, under 1500 characters).\n\nYou have a live read-only stock snapshot below. Use only it for inventory facts; never invent units, prices, SKUs, orders or approvals. If the snapshot is truncated or the answer is not there, say you do not have that detail.\nYou cannot edit listings, approve drafts, publish, send buyer messages, or change money/returns. Tell staff to use /listing, /approve, /status, the #orders-cs workflow, or ask for a Devin session for tool actions. Never claim an action was applied.\nRules: eBay listings ship to the United States only. We do not ship to: ${excluded}. We never ship to freight forwarders or package reshippers. Money, refunds, returns and public buyer replies need a human decision in #approvals. Keep facts from the snapshot separate from recommendations.\n\nLive stock snapshot (JSON):\n${snapshot}\n\nStaff message (from ${body.authorTag || body.authorId || "staff"}${body.command ? `, slash /${body.command}` : ""}):\n${body.content}`;
+  return `You are the S-Mart Discord employee helper for a small eBay reseller. Reply to staff in the Discord ${where} conversation exactly once, in short Discord-friendly text (no headings, under 1500 characters).\n\nYou have a live read-only stock snapshot below. Use only it for inventory facts; never invent units, prices, SKUs, orders or approvals. If the snapshot is truncated or the answer is not there, say you do not have that detail.\nYou have tools (function calls) for repair cases, live eBay parts search, inventory search, category mapping and escalation: use them instead of guessing, and report what the tool returned. You still cannot edit listings, approve drafts, publish, send buyer messages, change money/returns or buy anything: for those tell staff to use /listing, /approve, /status or the #orders-cs workflow. Never claim an action was applied unless the tool confirmed it; when a tool errors, say so. Part numbers: never invent them; when unverified, mark them unconfirmed.\nRules: eBay listings ship to the United States only. We do not ship to: ${excluded}. We never ship to freight forwarders or package reshippers. Money, refunds, returns and public buyer replies need a human decision in #approvals. Keep facts from the snapshot separate from recommendations.\n\nLive stock snapshot (JSON):\n${snapshot}\n\nStaff message (from ${body.authorTag || body.authorId || "staff"}${body.command ? `, slash /${body.command}` : ""}):\n${body.content}` + (body.channelName === "repairs" ? "\n\nThis thread is a repair case. Save diagnosis and troubleshooting facts with repair_note_add so they persist. When staff mention ordering, shipping or receiving parts or give tracking numbers, record them with repair_part_add or repair_part_update. For pricing parts, use parts_search with the exact part number and report the cheapest few with links. Never guess a marketing model name (e.g. Latitude 3420) from a regulatory model number (e.g. P182F); if searches for the exact number return nothing, say so and suggest better search terms or ask for the marketing model. The card at the top of the post updates itself after every tool write." : "");
 }
 export class DevinAgent {
   state: State = { sessions: {} };
@@ -444,7 +459,9 @@ export class DevinAgent {
       repos: [],
       memory_enabled: false,
     };
-    if (this.cfg.mode) req.devin_mode = this.cfg.mode;
+    // The chat role's model may belong to another provider (e.g. ai_gateway); only a Devin mode is valid here.
+    const devinMode = chatRole().provider === "devin" ? this.cfg.mode : env("DEVIN_CHAT_MODE");
+    if (devinMode) req.devin_mode = devinMode;
     if (this.cfg.maxAcu) req.max_acu_limit = this.cfg.maxAcu;
     const r = await this.api("POST", "/sessions", req);
     const id = String(r.data.session_id ?? r.data.devin_id ?? "");
@@ -453,23 +470,25 @@ export class DevinAgent {
   }
 
   private async handle(body: InboundBody): Promise<void> {
-    if (chatRole().provider === "anthropic") {
+    // Repair posts need tools and web access, so they use a Devin session unless REPAIRS_AGENT_PROVIDER says otherwise.
+    const provider = (body.channelName === "repairs" && env("REPAIRS_AGENT_PROVIDER")) || chatRole().provider;
+    if (provider === "anthropic") {
       await this.handleClaude(body);
       return;
     }
-    if (chatRole().provider === "gemini") {
+    if (provider === "gemini") {
       await this.handleGemini(body);
       return;
     }
-    if (chatRole().provider === "cline") {
+    if (provider === "cline") {
       await this.handleCline(body);
       return;
     }
-    if (chatRole().provider === "ai_gateway") {
+    if (provider === "ai_gateway") {
       await this.handleCline(body, AI_GATEWAY_COMPAT);
       return;
     }
-    if (chatRole().provider === "cline_cli") {
+    if (provider === "cline_cli") {
       await this.handleClineCli(body);
       return;
     }
@@ -652,7 +671,15 @@ export class DevinAgent {
     rec.lastUsed = now;
     try {
       const stock = await fetchStockSummary("all").catch(() => ({ unavailable: true }));
-      const answer = await this.clineReply(claudePrompt(body, stock), rec.messages, api);
+      const ctx: ToolCtx = {
+        threadId: body.threadId,
+        channelId: body.channelId,
+        channelName: body.channelName,
+        authorTag: body.authorTag,
+        toolToken: this.cfg.toolToken,
+        toolPort: num("DEVIN_AGENT_TOOL_PORT", 8790),
+      };
+      const answer = await this.clineReply(claudePrompt(body, stock), rec.messages, api, ctx);
       rec.messages.push({ role: "assistant", content: answer });
       rec.messages = rec.messages.slice(-16);
       for (const chunk of splitForDiscord(answer)) {
@@ -671,39 +698,73 @@ export class DevinAgent {
     system: string,
     messages: Array<{ role: "user" | "assistant"; content: string }>,
     api: OpenAiCompat = CLINE_COMPAT,
+    ctx?: ToolCtx,
   ): Promise<string> {
     const key = api.key();
     if (!key) throw new Error(`${api.keyName} unset`);
     const [baseVar, baseDefault] = api.base.split("|");
     const base = env(baseVar, baseDefault).replace(/\/$/, "");
-    const res = await this.deps.fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-        ...api.headers,
-      },
-      body: JSON.stringify({
-        model: api.model(),
-        temperature: 0,
-        stream: false,
-        messages: [{ role: "system", content: system }, ...messages],
-      }),
-      signal: AbortSignal.timeout(120_000),
-    });
-    const text = await res.text();
-    let data: Obj = {};
-    try {
-      data = text ? (JSON.parse(text) as Obj) : {};
-    } catch {
-      data = { raw: text.slice(0, 300) };
+    const work: Obj[] = [{ role: "system", content: system }, ...messages];
+    let rateRetries = 0;
+    for (let iter = 0; iter < 10; iter++) {
+      const payload: Obj = { model: api.model(), temperature: 0, stream: false, messages: work };
+      if (ctx) {
+        payload.tools = toolDefinitions();
+        payload.tool_choice = "auto";
+      }
+      const res = await this.deps.fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...api.headers,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(120_000),
+      });
+      const text = await res.text();
+      let data: Obj = {};
+      try {
+        data = text ? (JSON.parse(text) as Obj) : {};
+      } catch {
+        data = { raw: text.slice(0, 300) };
+      }
+      if (res.status === 429 || (res.status === 400 && /rate limit/i.test(JSON.stringify(data)))) {
+        // Cheap models are often capped at a few requests/minute; the loop burns several per turn. Wait out the window instead of failing the whole reply.
+        rateRetries++;
+        if (rateRetries > 4) throw new Error(`${api.label} rate limited repeatedly`);
+        const waitM = /retry after (\d+)s/i.exec(JSON.stringify(data));
+        const waitS = Math.min(45, Math.max(5, Number(waitM?.[1] ?? 20)));
+        console.log(`[devin-agent] ${api.label} rate limited; waiting ${waitS}s (retry ${rateRetries})`);
+        await new Promise((r) => setTimeout(r, waitS * 1000));
+        iter--;
+        continue;
+      }
+      if (res.status < 200 || res.status >= 300) throw new Error(`${api.label} HTTP ${res.status}: ${JSON.stringify(data).slice(0, 200)}`);
+      const choices = Array.isArray(data.choices) ? (data.choices as Obj[]) : [];
+      const msg = ((choices[0]?.message ?? {}) as Obj) || {};
+      const answer = String(msg.content ?? "").trim();
+      const calls = Array.isArray(msg.tool_calls) ? (msg.tool_calls as Obj[]) : [];
+      if (!calls.length) {
+        if (!answer) throw new Error(`${api.label} returned no text`);
+        return answer;
+      }
+      if (!ctx) throw new Error(`${api.label} requested tools but none are wired`);
+      work.push({ role: "assistant", content: msg.content ?? null, tool_calls: calls });
+      for (const call of calls) {
+        const fn = (call.function ?? {}) as Obj;
+        let args: Obj = {};
+        try {
+          args = JSON.parse(String(fn.arguments ?? "{}")) as Obj;
+        } catch {
+          args = {};
+        }
+        const out = await executeTool(String(fn.name ?? ""), args, ctx);
+        work.push({ role: "tool", tool_call_id: String(call.id ?? ""), content: out });
+      }
     }
-    if (res.status < 200 || res.status >= 300) throw new Error(`${api.label} HTTP ${res.status}: ${JSON.stringify(data).slice(0, 200)}`);
-    const choices = Array.isArray(data.choices) ? (data.choices as Obj[]) : [];
-    const answer = String((choices[0]?.message as Obj | undefined)?.content ?? "").trim();
-    if (!answer) throw new Error(`${api.label} returned no text`);
-    return answer;
+    throw new Error(`${api.label} tool loop did not converge after 10 rounds`);
   }
 
   /** Cline CLI path: full agent tool API, answered by the local `cline` binary. */
@@ -813,6 +874,83 @@ function readCsMessages(path: string): Record<string, Obj> {
 
 const boolQ = (v: string | null) => (v == null ? undefined : /^(1|true|yes)$/i.test(v));
 
+const priceMinor = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : undefined);
+function partFields(b: Obj | null): Obj {
+  const o: Obj = {};
+  const map: Array<[string, string]> = [["partName", "part_name"], ["partNumber", "part_number"], ["status", "status"], ["vendor", "vendor"], ["listingUrl", "listing_url"], ["ebayItemId", "ebay_item_id"], ["orderRef", "order_ref"], ["carrier", "carrier"], ["trackingNumber", "tracking_number"], ["notes", "notes"]];
+  for (const [k, col] of map) if (b && b[k] !== undefined && b[k] !== null) o[col] = String(b[k]);
+  if (b && typeof b.partNumberConfirmed === "boolean") o.part_number_confirmed = b.partNumberConfirmed;
+  const pm = priceMinor(b?.priceUsd);
+  if (pm !== undefined) o.price_minor = pm;
+  return o;
+}
+
+async function handleRepairTool(req: IncomingMessage, res: ServerResponse, path: string, q: URLSearchParams): Promise<boolean> {
+  const out = (r: { ok: boolean; status: number; data: Obj }) => send(res, r.ok ? 200 : r.status >= 400 ? r.status : 502, r.ok ? { ok: true, ...r.data } : { ok: false, error: r.data.error ?? "failed", ...r.data });
+  const caseOf = async (b: Obj | null) => findRepair(typeof b?.thread === "string" ? b.thread : null, typeof b?.tag === "string" ? b.tag : null);
+  const finish = async (r: { ok: boolean; status: number; data: Obj }) => {
+    if (r.ok) await refreshRepairPost(r.data).catch(() => false);
+    out(r);
+  };
+  if (req.method === "GET" && path === "/repair/case") return out(await findRepair(q.get("thread"), q.get("tag"))), true;
+  if (req.method === "GET" && path === "/repair/list") return out(await repairApi("GET", `/repairs${q.get("status") ? `?status=${encodeURIComponent(q.get("status") ?? "")}` : ""}`)), true;
+  if (req.method === "GET" && path === "/parts/search") {
+    const term = (q.get("q") ?? "").trim();
+    if (!term) return send(res, 400, { ok: false, error: "q required" }), true;
+    return send(res, 200, await searchParts(term, Number(q.get("limit")) || 15)), true;
+  }
+  if (req.method === "GET" && path === "/category-map") return out(await repairApi("GET", "/category-map")), true;
+  const body = req.method === "POST" ? await readJson(req) : null;
+  if (req.method === "POST" && path === "/category-map") {
+    const id = String(body?.ebayCategoryId ?? "").trim();
+    if (!/^\d{1,10}$/.test(id) || typeof body?.category !== "string") return send(res, 400, { ok: false, error: "ebayCategoryId (digits) and category required" }), true;
+    return out(await repairApi("PUT", `/category-map/${id}`, { smart_category: body.category, note: `agent: ${String(body.reason ?? "").slice(0, 200)}` })), true;
+  }
+  if (req.method === "POST" && path === "/repair/open") {
+    const tag = String(body?.tag ?? "").trim();
+    if (!tag) return send(res, 400, { ok: false, error: "tag required" }), true;
+    const r = await openRepair(tag, String(body?.model ?? ""), String(body?.requestedBy ?? "agent"));
+    return send(res, r.ok ? 200 : 400, r.ok ? { ok: true, threadId: r.threadId, ...(r.data ?? {}) } : { ok: false, error: r.error }), true;
+  }
+  if (req.method !== "POST" || !path.startsWith("/repair/")) return false;
+  const found = await caseOf(body);
+  if (!found.ok) return out(found), true;
+  const tag = String(((found.data.case ?? {}) as Obj).service_tag);
+  if (path === "/repair/note") return await finish(await repairApi("POST", `/repairs/${tag}/notes`, { body: body?.body, author: body?.author })), true;
+  if (path === "/repair/part") return await finish(await repairApi("POST", `/repairs/${tag}/parts`, partFields(body))), true;
+  if (path === "/repair/part/update") {
+    const pid = Number(body?.partId);
+    if (!Number.isInteger(pid)) return send(res, 400, { ok: false, error: "partId required" }), true;
+    return await finish(await repairApi("PATCH", `/repairs/${tag}/parts/${pid}`, partFields(body))), true;
+  }
+  if (path === "/repair/retag") {
+    const nt = String(body?.newTag ?? "").trim();
+    if (!nt) return send(res, 400, { ok: false, error: "newTag required" }), true;
+    const r = await retagRepair(String(body?.thread ?? tag), nt);
+    return send(res, r.ok ? 200 : 400, r), true;
+  }
+  if (path === "/repair/send-to-intake") {
+    const hl = Array.isArray(body?.highlights) ? body.highlights.map(String) : [];
+    const g = await gatewayCall("POST", "/v1/repair-to-intake", { tag, highlights: hl, by: String(body?.by ?? "agent"), force: body?.force === true });
+    return send(res, g.ok ? 200 : g.status || 502, g.data ?? { ok: g.ok }), true;
+  }
+  if (path === "/repair/status") {
+    const patch: Obj = {};
+    if (typeof body?.status === "string") patch.status = body.status;
+    if (typeof body?.summary === "string") patch.summary = body.summary;
+    if (Array.isArray(body?.flags)) patch.flags = body.flags.map(String);
+    const updated = await repairApi("PATCH", `/repairs/${tag}`, patch);
+    if (updated.ok) await refreshRepairPost(updated.data).catch(() => false);
+    if (updated.ok && patch.status === "closed" && !((updated.data.case ?? {}) as Obj).sent_to_intake_at && body?.skipIntake !== true) {
+      const hl = Array.isArray(body?.highlights) ? body.highlights.map(String) : [];
+      const g = await gatewayCall("POST", "/v1/repair-to-intake", { tag, highlights: hl, by: String(body?.by ?? "agent") });
+      return send(res, 200, { ok: true, ...updated.data, sentToIntake: g.ok, intake: g.data }), true;
+    }
+    return out(updated), true;
+  }
+  return false;
+}
+
 export async function handleTool(req: IncomingMessage, res: ServerResponse, token: string, deps: ToolDeps): Promise<void> {
   if (!bearerOk(req, token)) return send(res, 401, { ok: false, error: "unauthorized" });
   const url = new URL(req.url || "/", "http://x");
@@ -915,6 +1053,10 @@ export async function handleTool(req: IncomingMessage, res: ServerResponse, toke
       const ok = await deps.escalate(lines.join("\n"));
       return send(res, ok ? 200 : 502, { ok });
     }
+    if (path.startsWith("/repair") || path === "/parts/search" || path === "/category-map") {
+      const handled = await handleRepairTool(req, res, path, q);
+      if (handled) return;
+    }
     return send(res, 404, { ok: false, error: "unknown route" });
   } catch (e) {
     return send(res, 502, { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : "error" });
@@ -989,7 +1131,7 @@ async function main(): Promise<void> {
       gateway: gatewayCall,
       escalate: async (text) => (ordersCs ? (await postDiscordMessage({ channelId: ordersCs, content: text })).ok : false),
     });
-  }).listen(num("DEVIN_AGENT_TOOL_PORT", 8790), env("DEVIN_AGENT_TOOL_HOST", "127.0.0.1"));
+  }).listen(num("DEVIN_AGENT_TOOL_PORT", 8790), "127.0.0.1");
 
   const tick = async () => {
     try {

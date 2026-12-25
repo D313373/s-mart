@@ -501,7 +501,7 @@ def main(argv: Optional[list] = None) -> int:
         print(f"[intake-worker] CONFIG ERROR: {msg}", file=sys.stderr, flush=True)
         engine.alert("intake", f"worker misconfigured: {msg}", key="intake:config")
     if cfg["vl_provider"] not in agent_vl.AGENT_PROVIDERS:
-        print("[intake-worker] note: MAIL_INTAKE_VL_PROVIDER is not devin_agent/cursor_agent/codex_cli, so no vision-agent jobs are queued (fields come from the message text only)", flush=True)
+        print("[intake-worker] note: VL provider is not a vision-agent provider, so reads run inline through the direct VL API instead of the agent queue", flush=True)
     start_agent_runner(engine, handlers)
     start_recovery(engine, handlers)
     ttl = float(env("INTAKE_SPOOL_TTL_HOURS", "24") or 24)

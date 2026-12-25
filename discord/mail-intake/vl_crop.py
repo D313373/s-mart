@@ -12,6 +12,7 @@ keep the whole photo as one unit (no crash, no invented crops).
 from __future__ import annotations
 
 import base64
+import sys
 import io
 import json
 import os
@@ -386,9 +387,28 @@ def _guess_mime(filename: str = "", content_type: str = "") -> str:
     return "image/jpeg"
 
 
+def _fit_image(image_bytes: bytes) -> bytes:
+    """Downscale so total pixels stay under provider caps (~5.2MP for ai-gateway models, similar elsewhere); phone photos are ~12MP."""
+    try:
+        from PIL import Image
+        import io as _io
+        im = Image.open(_io.BytesIO(image_bytes))
+        w, h = im.size
+        if w * h <= 4_000_000:
+            return image_bytes
+        scale = (4_000_000 / float(w * h)) ** 0.5
+        im = im.convert("RGB").resize((max(1, int(w * scale)), max(1, int(h * scale))))
+        buf = _io.BytesIO()
+        im.save(buf, "JPEG", quality=85)
+        return buf.getvalue()
+    except Exception:  # noqa: BLE001  undecodable or no PIL: send as-is
+        return image_bytes
+
+
 def _data_url(image_bytes: bytes, mime: str) -> str:
-    b64 = base64.standard_b64encode(image_bytes).decode("ascii")
-    return f"data:{mime};base64,{b64}"
+    fitted = _fit_image(image_bytes)
+    b64 = base64.standard_b64encode(fitted).decode("ascii")
+    return f"data:{'image/jpeg' if fitted is not image_bytes else mime};base64,{b64}"
 
 
 def _extract_json_object(text: str) -> dict:
@@ -558,7 +578,7 @@ def detect_components_anthropic(
                         "source": {
                             "type": "base64",
                             "media_type": media,
-                            "data": base64.standard_b64encode(image_bytes).decode("ascii"),
+                            "data": base64.standard_b64encode(_fit_image(image_bytes)).decode("ascii"),
                         },
                     },
                     {
@@ -607,7 +627,7 @@ def detect_components_gemini(
                     {
                         "inlineData": {
                             "mimeType": media,
-                            "data": base64.standard_b64encode(image_bytes).decode("ascii"),
+                            "data": base64.standard_b64encode(_fit_image(image_bytes)).decode("ascii"),
                         }
                     },
                 ]
@@ -887,7 +907,7 @@ def describe_item(
                                 "source": {
                                     "type": "base64",
                                     "media_type": mime,
-                                    "data": base64.standard_b64encode(image_bytes).decode("ascii"),
+                                    "data": base64.standard_b64encode(_fit_image(image_bytes)).decode("ascii"),
                                 },
                             },
                             {"type": "text", "text": prompt},
@@ -927,7 +947,8 @@ def describe_item(
             choices = (data or {}).get("choices") or []
             text = str(((choices[0] or {}).get("message") or {}).get("content") or "") if choices else ""
         return _extract_json_object(text)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        print(f"[intake-worker] vl describe failed ({resolve_vl_provider()}/{model}): {type(exc).__name__} {str(exc)[:200]}", file=sys.stderr, flush=True)
         return {}
 
 
