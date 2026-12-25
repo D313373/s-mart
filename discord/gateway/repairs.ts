@@ -123,6 +123,8 @@ export async function openRepair(tag: string, model: string, by: string): Promis
   const created = await repairApi("POST", "/repairs", { service_tag: tag, model, created_by: by });
   if (!created.ok) return { ok: false, error: created.status === 409 ? `A case for ${tag.toUpperCase()} already exists` : String(created.data.error ?? created.status) };
   const t = tag.toUpperCase();
+  const asset = await enrichFromDell(t).catch(() => null);
+  if (asset?.model && (looksRegulatory(model) || asset.model.length > model.length)) model = asset.model;
   const ids = await forumTagIds().catch(() => ({} as Record<string, string>));
   const post = await discord("POST", `/channels/${forum}/threads`, {
     name: `${t}${model ? ` · ${model}` : ""}`.slice(0, 100),
@@ -298,6 +300,92 @@ async function fitImage(buf: Buffer): Promise<Buffer> {
   }
 }
 
+type DellAsset = { model?: string; shipDate?: string; warrantyEnd?: string };
+
+let dellTok: { token: string; exp: number } | undefined;
+async function dellToken(): Promise<string> {
+  if (dellTok && Date.now() < dellTok.exp - 60_000) return dellTok.token;
+  const id = process.env.DELL_CLIENT_ID ?? "";
+  const secret = process.env.DELL_CLIENT_SECRET ?? "";
+  const r = await fetch("https://apigtwb2c.us.dell.com/auth/oauth/v2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}` },
+    body: "grant_type=client_credentials",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error(`dell auth HTTP ${r.status}`);
+  const j = (await r.json()) as { access_token?: string; expires_in?: number };
+  if (!j.access_token) throw new Error("dell auth returned no token");
+  dellTok = { token: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  return dellTok.token;
+}
+
+/** Official Dell TechDirect API: marketing model, ship date and warranty end for a service tag. Null when unconfigured or unknown. */
+export async function dellAssetLookup(tag: string): Promise<DellAsset | null> {
+  if (!(process.env.DELL_CLIENT_ID ?? "") || !(process.env.DELL_CLIENT_SECRET ?? "")) return null;
+  try {
+    const token = await dellToken();
+    const r = await fetch(`https://apigtwb2c.us.dell.com/PROD/sbil/eapi/v5/asset-entitlements?servicetags=${encodeURIComponent(tag)}&Method=GET`, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) return null;
+    const arr = (await r.json()) as Array<Record<string, unknown>>;
+    const a = arr?.[0];
+    if (!a) return null;
+    const model = String(a.systemDescription ?? a.productLineDescription ?? "").trim() || undefined;
+    const shipDate = String(a.shipDate ?? "").slice(0, 10) || undefined;
+    const ents = Array.isArray(a.entitlements) ? (a.entitlements as Array<Record<string, unknown>>) : [];
+    const ends = ents.map((e) => String(e.endDate ?? "").slice(0, 10)).filter(Boolean).sort();
+    return { model, shipDate, warrantyEnd: ends[ends.length - 1] };
+  } catch (e) {
+    console.error(`[repairs] dell lookup failed for ${tag}: ${e instanceof Error ? e.message : e}`);
+    return null;
+  }
+}
+
+/** True when the model string looks like a regulatory number (P182F) rather than a marketing name (Latitude 3420). */
+const looksRegulatory = (m: string) => /^[A-Z]\d{3,4}[A-Z]{0,3}$/i.test(m.trim()) || !m.trim();
+
+/**
+ * Fill in the marketing model from Dell's asset API when it beats what we have, note ship/warranty dates,
+ * rebuild the resource links and refresh card and post title. No-op without Dell credentials or when the tag is not Dell-shaped.
+ */
+export async function enrichFromDell(tag: string, makerHint = ""): Promise<DellAsset | null> {
+  const t = tag.toUpperCase();
+  const dellish = /dell/i.test(makerHint) || (!makerHint && /^[A-Z0-9]{7}$/.test(t));
+  if (!dellish) return null;
+  const asset = await dellAssetLookup(t);
+  if (!asset?.model) return asset;
+  const found = await repairApi("GET", `/repairs/${encodeURIComponent(t)}`);
+  if (!found.ok) return asset;
+  const c = (found.data.case ?? {}) as Obj;
+  const cur = String(c.model ?? "");
+  const patch: Obj = {};
+  let model = cur;
+  if (looksRegulatory(cur) || asset.model.length > cur.length) {
+    patch.model = asset.model;
+    model = asset.model;
+  }
+  patch.resources = resourceLinks("Dell", t, model);
+  const bits = [`Dell asset info: model ${asset.model}`];
+  if (asset.shipDate) bits.push(`shipped ${asset.shipDate}`);
+  if (asset.warrantyEnd) bits.push(`warranty to ${asset.warrantyEnd}`);
+  await repairApi("PATCH", `/repairs/${t}`, patch);
+  await repairApi("POST", `/repairs/${t}/notes`, { author: "system", body: bits.join(", ") });
+  const thread = String(c.discord_thread_id ?? "");
+  if (thread) {
+    const info = await discord("GET", `/channels/${thread}`).catch(() => ({ ok: false, status: 0, data: {} }));
+    const curName = String((info.data as Obj).name ?? "");
+    if (!curName.includes(model)) await discord("PATCH", `/channels/${thread}`, { name: `${t} · ${model}`.slice(0, 100) }).catch(() => undefined);
+    if (c.card_message_id) {
+      const fresh = await repairApi("GET", `/repairs/${t}`);
+      if (fresh.ok) await refreshRepairPost(fresh.data);
+    }
+  }
+  return asset;
+}
+
 type MachineInfo = { service_tag?: string; manufacturer?: string; model?: string; serial?: string; product_number?: string; confidence?: string; evidence?: string };
 
 /** Read photos of BIOS screens / labels with the VL role's model. Returns null when the role's provider cannot be called directly here. */
@@ -432,8 +520,11 @@ export async function ensureRepairCase(msg: RepairMsg): Promise<boolean> {
     console.error(`[repairs] case create failed: ${JSON.stringify(created.data).slice(0, 160)}`);
     return false;
   }
-  const resources = resourceLinks(maker, tag, model);
-  await repairApi("PATCH", `/repairs/${tag}`, { discord_thread_id: threadId, resources, ...(model ? { model } : {}) });
+  const asset = await enrichFromDell(tag, maker).catch(() => null);
+  const bestModel = asset?.model && (looksRegulatory(model) || asset.model.length > model.length) ? asset.model : model;
+  const bestMaker = maker || (asset?.model ? "Dell" : "");
+  const resources = resourceLinks(bestMaker, tag, bestModel);
+  await repairApi("PATCH", `/repairs/${tag}`, { discord_thread_id: threadId, resources, ...(bestModel ? { model: bestModel } : {}) });
   const fresh = await repairApi("GET", `/repairs/${tag}`);
   if (!fresh.ok) return false;
   const card = await discord("POST", `/channels/${threadId}/messages`, { content: repairCard(fresh.data), allowed_mentions: { parse: [] } });
@@ -462,6 +553,7 @@ export async function retagRepair(threadOrTag: string, newTag: string): Promise<
   const model = String(c.model ?? "");
   const maker = /dell/i.test(model) ? "Dell" : /hp|hewlett/i.test(model) ? "HP" : /lenovo/i.test(model) ? "Lenovo" : "";
   await repairApi("PATCH", `/repairs/${nt}`, { resources: resourceLinks(maker, nt, model) });
+  await enrichFromDell(nt, maker).catch(() => null);
   const thread = String(c.discord_thread_id ?? "");
   if (thread) {
     const suffix = model ? ` · ${model}` : "";
